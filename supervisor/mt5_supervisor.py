@@ -56,6 +56,9 @@ Environment:
                            terminal to finish downloading history)
     WATCH_SECONDS         (default 2 - poll interval while watching the single
                            connected account; 0 disables the watch mode)
+    FLEET_STATUS_SECONDS  (default 5 - how often a fleet slot checks that its
+                           account is still connected, so a manual Disconnect
+                           frees its terminal in seconds; 0 = every tick)
     RECONCILE_SECONDS     (default 300 - how often a held session re-reads its
                            cursor, so a close the poll missed still lands)
 
@@ -123,12 +126,25 @@ MT5_FLEET_DIRS = os.environ.get("MT5_FLEET_DIRS", "")
 # Long enough that a busy account is not interrupted, short enough that a
 # spare account gets a turn within a cycle or two.
 FLEET_MIN_HOLD_SECONDS = float(os.environ.get("FLEET_MIN_HOLD_SECONDS", "60"))
+# How often a fleet slot asks whether its account is still connected. A customer
+# who presses Disconnect must get the terminal back for the next sign-in in
+# seconds, not after a whole CYCLE_SECONDS, and a fleet slot pays no claim() for
+# that answer, so this poll runs on its own, faster interval. 0 checks on every
+# watch tick. Capped by CYCLE_SECONDS, which already covers online rows.
+FLEET_STATUS_SECONDS = max(0.0, float(os.environ.get("FLEET_STATUS_SECONDS", "5")))
 # How many folders one account may be handed to in a single round. A folder that
 # answers `IPC timeout` cannot log in at all until it has authenticated once by
 # hand, and no retry changes that, so the account is moved to another slot
 # instead of waiting out the failure cooldown. The cap stops a host whose every
 # folder is in that state from spinning through the whole fleet in one go.
 SLOT_ATTEMPTS = 3
+# How long a slot may hold an account without reporting back at all. A worker
+# that is wedged (a terminal that never answers, a watch loop that never exits)
+# used to hold its account forever: the app showed `Connecting`, the row was not
+# in `free`, and the scheduler never looked at it again. Generous, because a
+# first sync of a year of history really does take a while; this is the point at
+# which the slot is assumed dead rather than slow.
+JOB_TIMEOUT_SECONDS = int(os.environ.get("JOB_TIMEOUT_SECONDS", "1800"))
 # How long a folder that refused a login stays out of the rotation. Long enough
 # that a host problem is not re-tested on every cycle, short enough that a folder
 # fixed by hand while the supervisor is running is used again on its own.
@@ -184,6 +200,20 @@ TIMEOUT = 30
 # call fails with "Process create failed"), so one slow start becomes a
 # connection that never recovers. Wait longer before giving up.
 INIT_TIMEOUT_MS = 120_000
+
+# How long a login is given to become a real one. `mt5.login()` answers True
+# when the terminal accepts the request, before the broker has answered it, so
+# a refusal arrives a second or two later; this is the window in which the
+# terminal has to show a live link to the trade server for the login to count.
+SESSION_SETTLE_SECONDS = float(os.environ.get("SESSION_SETTLE_SECONDS", "20"))
+
+# Where the host keeps the one broker server list every slot shares. MT5 resolves
+# a login's server name from `config\servers.dat` before it touches the network
+# and cannot look a name up on request, so each broker is learned once, anywhere
+# on the host, and remembered here for every slot that comes after it.
+SERVERS_STORE = os.environ.get("MT5_SERVERS_STORE", "").strip() or str(
+    Path(__file__).resolve().parent / "servers.dat"
+)
 
 # A fresh login answers "no deals" for a moment while the terminal downloads
 # history in the background. Reading that as an empty account and advancing the
@@ -883,6 +913,46 @@ def settled(stored):
     return not getattr(stored, "unexplained", 0)
 
 
+def report_event(user_id, kind, detail=None):
+    """Record a connection lifecycle event where support can read it.
+
+    The app keeps only the latest `status`, and this host's stdout is not
+    reachable from support, so a customer's Disconnect left no trace once the
+    row said `disconnected`. `/api/sync/events` stores the event next to the
+    account it belongs to (`sync_events`), where support can read it and the
+    customer can see their own history.
+
+    Best effort, like `notify`: by the time this runs the terminal is closed and
+    the slot is free, and an unreachable dashboard must not turn a clean forfeit
+    into a failed cycle. A failed delivery leaves a local warning and the fleet's
+    ordinary per-slot disconnect/forfeit line still records what it did.
+    """
+    if not user_id:
+        return False
+    body = {"userId": user_id, "events": [{"kind": kind, "detail": detail or {}}]}
+    try:
+        response = requests.post(
+            f"{APP_URL}/api/sync/events",
+            headers={
+                "Authorization": f"Bearer {SUPERVISOR_TOKEN}",
+                "Content-Type": "application/json",
+            },
+            data=json.dumps(body),
+            timeout=10,
+        )
+    except requests.RequestException as error:
+        print(f"  [warn] could not record {kind} for {user_id[:8]}…: {error}", flush=True)
+        return False
+    if response.status_code not in (200, 202):
+        print(
+            f"  [warn] could not record {kind} for {user_id[:8]}… "
+            f"(HTTP {response.status_code})",
+            flush=True,
+        )
+        return False
+    return True
+
+
 def notify(user_id, title, body):
     """Wake the customer's phone about a connection they cannot see failing.
 
@@ -1055,6 +1125,13 @@ def history_total(start, wait_seconds, pause=2.0, offset=0, end=None):
     stop = end or datetime.now(timezone.utc)
     while True:
         total = mt5.history_deals_total(start + shift, stop + shift)
+        if total is None:
+            # The package answers None when the terminal will not take the query
+            # at all - an unauthorised session, a dropped IPC pipe, a terminal
+            # still starting. Comparing it raised `'>' not supported between
+            # instances of 'NoneType' and 'int'`, which crashed the read and told
+            # the customer nothing. -1 is the documented "cannot answer".
+            return -1
         if total > 0 or total < 0:
             return total
         if time.monotonic() >= deadline:
@@ -1383,6 +1460,25 @@ def remember_terminal(key, path):
         pass  # a read-only host just tries them in order every time
 
 
+def forget_terminal(key):
+    """Drop a pinned terminal, so the next login starts from the configured order.
+
+    A terminal is remembered for a broker and server only after it has journaled
+    a trade there, because that proves the folder works for it. A customer who
+    disconnects has ended that session on purpose, and the slot will be reset for
+    the next account: the next connect must be a free attempt at any healthy
+    folder rather than a return to the one that was just wiped.
+    """
+    cache = load_terminal_cache()
+    if key not in cache:
+        return
+    del cache[key]
+    try:
+        TERMINAL_CACHE.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+    except OSError:
+        pass  # a read-only host just tries them in order every time
+
+
 def terminal_key(row):
     server = canonical_server_name(row.get("broker_name"), row["server"])
     return f"{row.get('broker_name') or ''}|{server}".lower()
@@ -1626,6 +1722,34 @@ def terminal_running(path):
     return "running" in (result.stdout or "")
 
 
+def session_is_live(login, settle_seconds=SESSION_SETTLE_SECONDS):
+    """Whether the terminal is really signed in to `login` and talking to its broker.
+
+    `mt5.login()` answers True the moment the terminal *accepts* the request. The
+    authorisation itself finishes afterwards, and when it fails - an expired
+    demo, a refused investor password, a server that will not take this machine -
+    the call has already returned True while `account_info()` keeps answering
+    from `config\\accounts.dat`. That is how an account that never logged in was
+    published as `connected` and stayed green while the terminal closed behind it.
+
+    Only a live link to the trade server (`terminal_info().connected`) together
+    with the account number says the login took, so both are required here, and
+    the answer is allowed a few seconds to arrive.
+    """
+    deadline = time.monotonic() + max(0.0, settle_seconds)
+    while True:
+        if not terminal_session_lost():
+            try:
+                info = mt5.account_info()
+            except Exception:  # noqa: BLE001 - a dead pipe is not a login
+                info = None
+            if info is not None and int(getattr(info, "login", 0) or 0) == int(login):
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.5)
+
+
 def switch_account(login, password, server, settle_seconds=15.0):
     """Move the attached terminal to `login`, believing the terminal, not the call.
 
@@ -1634,10 +1758,14 @@ def switch_account(login, password, server, settle_seconds=15.0):
     happened: `account_info()` afterwards reports the requested account. Trusting
     the return code is what turned a working login into a failed sync on every
     host with a different account already saved.
+
+    The return code is not proof in the other direction either: it is True for a
+    request the terminal accepts and then fails to authorise. `session_is_live`
+    is what decides, so a refused login is refused here.
     """
     try:
         if mt5.login(login, password=password, server=server):
-            return True
+            return session_is_live(login, settle_seconds)
     except Exception:  # noqa: BLE001 - a dead pipe is what the check below reads
         pass
     # Only a dropped channel is worth waiting on. Any other answer (a rejected
@@ -1653,7 +1781,11 @@ def switch_account(login, password, server, settle_seconds=15.0):
         except Exception:  # noqa: BLE001
             info = None
         if info is not None and int(getattr(info, "login", 0) or 0) == login:
-            return True
+            # Same rule as the fast path: the account number can come from the
+            # saved account file, so the link has to be up as well.
+            return session_is_live(
+                login, max(0.0, deadline - time.monotonic())
+            )
         time.sleep(0.5)
     return False
 
@@ -1694,7 +1826,10 @@ def adopt_credential_session(path, login, password, server):
     """
     key = credential_session_key(path, login, password, server)
     if key in _credential_sessions:
-        return True
+        # Remembered from earlier in this process, not from this moment: the slot
+        # may have restarted its terminal since, so the link is checked again
+        # before the session is trusted.
+        return session_is_live(login, min(SESSION_SETTLE_SECONDS, 5.0))
     if switch_account(login, password, server):
         _credential_sessions.add(key)
         return True
@@ -1741,7 +1876,13 @@ def login_via_command_line(path, login, password, server, portable=True, settle_
         if not started:
             continue
         info = mt5.account_info()
-        if info is not None and int(getattr(info, "login", 0) or 0) == int(login):
+        if (
+            info is not None
+            and int(getattr(info, "login", 0) or 0) == int(login)
+            # The account number alone can come from the account file the
+            # terminal booted with; the link is what proves the start logged in.
+            and session_is_live(login, min(SESSION_SETTLE_SECONDS, 5.0))
+        ):
             _credential_sessions.add(
                 credential_session_key(path, login, password, server)
             )
@@ -1751,13 +1892,48 @@ def login_via_command_line(path, login, password, server, portable=True, settle_
     return False
 
 
+def terminal_close_script(image, target):
+    r"""PowerShell that closes one terminal politely first, then by force.
+
+    `CloseMainWindow()` is the half that matters for a login a person made by
+    hand: MT5 writes `config\accounts.dat` and `config\servers.dat` when it exits
+    on its own, so that login reaches disk only after such an exit. This used to
+    kill the process outright, which is why a hand login into a slot vanished and
+    the slot went back to the account it booted with (usually the MetaQuotes demo
+    the installer seeded). Asking first costs a few seconds and keeps the login;
+    a terminal that ignores the request is killed exactly as before.
+    """
+    return (
+        f"$p = @(Get-Process -Name '{image}' -ErrorAction SilentlyContinue | "
+        f"Where-Object {{ $_.Path -eq '{target}' }}); "
+        "if ($p.Count -eq 0) { 'none' } else { "
+        "$p | ForEach-Object { $_.CloseMainWindow() | Out-Null }; "
+        "$p | Wait-Process -Timeout 12 -ErrorAction SilentlyContinue; "
+        "$alive = @($p | Where-Object { Get-Process -Id $_.Id -ErrorAction SilentlyContinue }); "
+        "$forced = $alive.Count -gt 0; "
+        "if ($forced) { "
+        "$alive | Stop-Process -Force -ErrorAction SilentlyContinue; "
+        "$alive | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue; "
+        "$alive = @($alive | Where-Object { Get-Process -Id $_.Id -ErrorAction SilentlyContinue }); "
+        # A terminal whose IPC thread is stuck can ignore Stop-Process. Ending its
+        # whole tree is the last thing that works without touching another slot.
+        "if ($alive.Count -gt 0) { "
+        "$alive | ForEach-Object { & taskkill.exe /F /T /PID $_.Id 2>&1 | Out-Null }; "
+        "$alive | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue; "
+        "$alive = @($alive | Where-Object { Get-Process -Id $_.Id -ErrorAction SilentlyContinue }); "
+        "} } "
+        "if ($alive.Count -gt 0) { 'stuck' } elseif ($forced) { 'killed' } else { 'closed' } }"
+    )
+
+
 def stop_terminal_process(path):
     """Close the terminal at `path` and wait until it is really gone.
 
     A terminal that failed to authorise is still running, holding its config and
-    its one IPC connection. The retry after the customer fixes the password must
-    not have to fight the last one, so this closes the process and waits for it
-    to exit rather than firing a kill and hoping.
+    its one IPC connection, and so is one whose account the customer just
+    disconnected. Either way the next login must not have to fight the last one,
+    so this closes the process and waits for it to exit rather than firing a kill
+    and hoping.
 
     Scoped to that exact executable, so another customer's terminal on the same
     host is never touched. A missing process is not an error.
@@ -1778,7 +1954,7 @@ def stop_terminal_process(path):
     if not path:
         # A default install gives nothing to scope the kill to. Saying so beats
         # killing every terminal on a host that may be serving other customers.
-        print("  [warn] rejected login, but there is no terminal path to close")
+        print("  [warn] there is no terminal path to close")
         return True
     import subprocess
 
@@ -1787,22 +1963,7 @@ def stop_terminal_process(path):
     # (32-bit) or renames the binary would be missed by a hard-coded terminal64.
     target = os.path.abspath(path).replace("'", "''")
     image = Path(path).stem or "terminal64"
-    script = (
-        f"$p = @(Get-Process -Name '{image}' -ErrorAction SilentlyContinue | "
-        f"Where-Object {{ $_.Path -eq '{target}' }}); "
-        "if ($p.Count -eq 0) { 'none' } else { "
-        "$p | Stop-Process -Force -ErrorAction SilentlyContinue; "
-        "$p | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue; "
-        "$alive = @($p | Where-Object { Get-Process -Id $_.Id -ErrorAction SilentlyContinue }); "
-        # A terminal whose IPC thread is stuck can ignore Stop-Process. Ending its
-        # whole tree is the last thing that works without touching another slot.
-        "if ($alive.Count -gt 0) { "
-        "$alive | ForEach-Object { & taskkill.exe /F /T /PID $_.Id 2>&1 | Out-Null }; "
-        "$alive | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue; "
-        "$alive = @($alive | Where-Object { Get-Process -Id $_.Id -ErrorAction SilentlyContinue }); "
-        "} "
-        "if ($alive.Count -gt 0) { 'stuck' } else { 'killed' } }"
-    )
+    script = terminal_close_script(image, target)
     try:
         result = subprocess.run(
             ["powershell", "-NoProfile", "-Command", script],
@@ -1816,10 +1977,13 @@ def stop_terminal_process(path):
     lines = (result.stdout or "").strip().splitlines()
     outcome = lines[-1].strip() if lines else ""
     if outcome == "stuck":
-        print(f"  [warn] terminal at {path} did not exit after the rejected login")
+        print(f"  [warn] terminal at {path} did not exit when asked to close")
         return False
+    if outcome == "closed":
+        print(f"  closed the terminal at {path} (it saved its login and broker list)")
+        return True
     if outcome == "killed":
-        print(f"  closed the terminal at {path} after the rejected login")
+        print(f"  closed the terminal at {path} (forced: it did not answer the close)")
         return True
     if outcome != "none":
         # No verdict from PowerShell: assume the worst rather than copy an
@@ -1837,6 +2001,352 @@ def slot_account_file(terminal):
 def slot_seed_file(terminal):
     """Where a slot keeps the account file it started the run with."""
     return Path(terminal).parent / "config" / "accounts.dat.seed"
+
+
+def servers_store_file():
+    """The host-wide broker server list the whole fleet shares.
+
+    MT5 only learns a broker's servers when a person searches for that broker in
+    the terminal's own "open an account" window and the platform downloads them;
+    `servers.dat` cannot be generated, and no switch, MQL5 call or Python call
+    adds a server (MQL5 forum 521052 - every headless MT5 gateway hits the same
+    wall). Trusting the terminal to resolve whatever server name an account
+    carries therefore left every slot able to log in to the brokers the installer
+    shipped and nothing else.
+
+    So the learning happens once and is kept here - beside the supervisor, or at
+    `MT5_SERVERS_STORE` - where any slot picks it up before it starts.
+    """
+    return Path(SERVERS_STORE)
+
+
+def slot_servers_file(terminal):
+    """The broker server list a slot's portable terminal resolves names from."""
+    if not terminal:
+        return None
+    return Path(terminal).parent / "config" / "servers.dat"
+
+
+def _file_size(path):
+    try:
+        return path.stat().st_size
+    except (OSError, ValueError):
+        return -1
+
+
+def publish_servers(terminal):
+    r"""Keep the host's shared list at the largest set of brokers seen on it.
+
+    MT5 only ever appends brokers it has learned, so of two copies the larger one
+    knows more. Grow-only on purpose: a slot reset to its seed must not shrink the
+    fleet back to what that one folder happened to have. Only called with the
+    terminal stopped, because MT5 rewrites the file as it learns.
+
+    Any terminal on the host may teach the fleet, including a broker-branded
+    install: its `config\servers.dat` ships with that broker's servers, so an
+    operator who installs XM's own terminal also teaches every slot to serve XM.
+    """
+    slot = slot_servers_file(terminal)
+    if slot is None or not slot.is_file():
+        return False
+    store = servers_store_file()
+    try:
+        if _file_size(slot) <= _file_size(store):
+            return False
+        store.parent.mkdir(parents=True, exist_ok=True)
+        staging = store.with_name(store.name + ".new")
+        shutil.copyfile(slot, staging)
+        os.replace(staging, store)
+    except OSError as error:
+        print(
+            f"  [warn] could not keep the broker servers of {slot}: {error}",
+            flush=True,
+        )
+        return False
+    print(
+        f"  [servers] kept {_file_size(store)} bytes of broker servers learned by "
+        f"{slot.parent.parent.name}",
+        flush=True,
+    )
+    return True
+
+
+def adopt_servers(terminal):
+    """Give one folder every broker server this host has learned so far.
+
+    Runs before the terminal starts. A folder that has never met the account's
+    broker answers every login with `IPC timeout` - the name is looked up locally
+    before the network is touched - and nothing a program can do teaches it that
+    name. This copy can, which is what lets an account on a broker the fleet has
+    never served log in on any slot instead of only the one it was set up on.
+    """
+    slot = slot_servers_file(terminal)
+    if slot is None or not looks_portable(terminal) or not slot.parent.is_dir():
+        return False
+    store = servers_store_file()
+    if not store.is_file() or _file_size(store) <= _file_size(slot):
+        return False
+    try:
+        shutil.copyfile(store, slot)
+    except OSError as error:
+        print(
+            f"  [warn] could not give {slot} the host's broker servers: {error}",
+            flush=True,
+        )
+        return False
+    print(
+        f"  [servers] {slot.parent.parent.name} took the host's {_file_size(slot)} "
+        "bytes of broker servers",
+        flush=True,
+    )
+    return True
+
+
+def host_servers_files():
+    r"""Every `servers.dat` on this host that could teach the fleet a broker.
+
+    The point of collecting them is that logging in by hand stays the way an
+    account is taught a broker: a person's own terminal keeps its broker list
+    under `%APPDATA%\MetaQuotes\Terminal\<instance>\config\servers.dat`, so the
+    login they make there is enough for every account this host syncs - nobody
+    has to copy a file into a slot. Installed terminals and anything listed in
+    `MT5_SERVERS_SCAN` (folders or files) are included for the same reason.
+    """
+    found = []
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        instances = Path(appdata) / "MetaQuotes" / "Terminal"
+        try:
+            for instance in instances.iterdir():
+                candidate = instance / "config" / "servers.dat"
+                if candidate.is_file():
+                    found.append(candidate)
+        except OSError:
+            pass
+    endpoints = [MT5_PATH]
+    endpoints += os.environ.get("MT5_PATHS", "").replace(";", ",").split(",")
+    for entry in endpoints:
+        entry = (entry or "").strip()
+        if entry:
+            found.append(Path(entry).parent / "config" / "servers.dat")
+    for entry in os.environ.get("MT5_SERVERS_SCAN", "").replace(";", ",").split(","):
+        entry = (entry or "").strip()
+        if not entry:
+            continue
+        path = Path(entry)
+        found.append(path if path.suffix else path / "config" / "servers.dat")
+    return [path for path in found if _file_size(path) > 0]
+
+
+def seed_servers_store():
+    """Take the most complete broker list on the host as the shared one.
+
+    Called before every slot login, so a login made by hand while the supervisor
+    is running is picked up on the next attempt instead of on the next restart.
+    Only the largest file wins: MT5 appends the brokers it learns, so the biggest
+    copy is the one that knows the most of them.
+    """
+    store = servers_store_file()
+    best, size = None, _file_size(store)
+    for candidate in host_servers_files():
+        candidate_size = _file_size(candidate)
+        if candidate_size > size:
+            best, size = candidate, candidate_size
+    if best is None:
+        return False
+    try:
+        store.parent.mkdir(parents=True, exist_ok=True)
+        staging = store.with_name(store.name + ".new")
+        shutil.copyfile(best, staging)
+        os.replace(staging, store)
+    except OSError as error:
+        print(
+            f"  [warn] could not read the broker list at {best}: {error}",
+            flush=True,
+        )
+        return False
+    print(
+        f"  [servers] {best} knows the most brokers on this host: kept {size} bytes",
+        flush=True,
+    )
+    return True
+
+
+def share_servers(terminal):
+    """Swap broker server lists with the host, in the order that keeps both.
+
+    Seed from whatever terminal on the host knows the most brokers - which is how
+    a hand login for a new broker, made in any terminal at all, reaches every
+    account this host syncs - then publish what this folder learned, then adopt
+    so this folder starts with everything the host knows. All three are no-ops
+    unless the terminal is stopped.
+    """
+    seeded = seed_servers_store()
+    published = publish_servers(terminal)
+    adopted = adopt_servers(terminal)
+    return seeded or published or adopted
+
+
+def server_history_file():
+    """Where this host records which broker servers have actually logged in."""
+    return Path(servers_store_file()).with_name("broker-servers.json")
+
+
+def read_server_history():
+    """Server name, lower-cased -> the last time it logged in or was refused."""
+    try:
+        data = json.loads(server_history_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def record_server_outcome(server, outcome, broker=None):
+    """Remember that one broker server did or did not log in on this host.
+
+    The startup check reports this rather than guessing from `servers.dat`: that
+    file is encrypted apart from its copyright line, so it cannot say whether a
+    login will work. A login that already happened can, and that is the evidence
+    worth printing before anyone is handed a terminal.
+    """
+    server = str(server or "").strip()
+    if not server:
+        return False
+    history = read_server_history()
+    record = history.get(server.lower()) or {}
+    record["server"] = server
+    if broker:
+        record["broker"] = str(broker)
+    stamp = datetime.now(timezone.utc).isoformat()
+    if outcome == "ok":
+        record["last_ok"] = stamp
+        record.pop("last_refused", None)
+        record.pop("refused", None)
+    else:
+        record["last_refused"] = stamp
+        record["refused"] = str(outcome)[:160]
+    history[server.lower()] = record
+    try:
+        path = server_history_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staging = path.with_name(path.name + ".new")
+        staging.write_text(json.dumps(history, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(staging, path)
+    except OSError as error:
+        print(f"  [warn] could not record the outcome for {server}: {error}", flush=True)
+        return False
+    return True
+
+
+def is_broker_refusal(error):
+    """Whether a failure is this host's broker list rather than the account.
+
+    These are the messages MT5 gives for a folder that does not know the
+    broker's servers, as opposed to a password or a lapse, and they are the ones
+    worth remembering per broker instead of per customer.
+    """
+    text = str(error).lower()
+    return any(
+        marker in text
+        for marker in ("ipc timeout", "instead of", "not in the list", "no server")
+    )
+
+
+def age_text(stamp):
+    """How long ago an ISO timestamp was, in words, or '' when unreadable."""
+    try:
+        when = datetime.fromisoformat(str(stamp))
+    except (TypeError, ValueError):
+        return ""
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    seconds = max(0, int((datetime.now(timezone.utc) - when).total_seconds()))
+    if seconds < 120:
+        return f"{seconds} seconds ago"
+    if seconds < 7200:
+        return f"{seconds // 60} minutes ago"
+    if seconds < 172800:
+        return f"{seconds // 3600} hours ago"
+    return f"{seconds // 86400} days ago"
+
+
+def startup_broker_check(rows=None):
+    """Say up front which of this host's brokers have actually logged in here.
+
+    The failure this prevents: an account on a broker this host has never
+    authenticated spends its attempts on `IPC timeout` and its cooldown before
+    anyone works out that the *host*, not the customer's details, is the problem.
+    One line per broker the queued accounts need makes that obvious, and names
+    the fix: a single hand login anywhere on this host teaches every account on
+    that broker.
+
+    Returns the servers that have no successful login on this host yet.
+    """
+    # Read the host's most complete broker list first, so what follows is about
+    # this host and not about the store as the last run left it.
+    seed_servers_store()
+    store = servers_store_file()
+    history = read_server_history()
+    worked = sum(1 for record in history.values() if record.get("last_ok"))
+    size = _file_size(store)
+    where = f"list {store} is {size} bytes" if size > 0 else f"no list at {store} yet"
+    print(
+        f"[brokers] {worked} broker server(s) have logged in from this host; {where}",
+        flush=True,
+    )
+    if rows is None:
+        try:
+            rows = claim()
+        except Exception as error:  # noqa: BLE001 - a check must not stop the run
+            print(f"[brokers] could not list accounts to check: {error}", flush=True)
+            return {}
+    wanted = {}
+    for row in rows or []:
+        server = str(row.get("server") or "").strip()
+        if server:
+            wanted.setdefault(server, []).append(row)
+    unseen = {}
+    for server in sorted(wanted):
+        count = len(wanted[server])
+        broker = str(wanted[server][0].get("broker_name") or "").strip() or server
+        accounts = "1 account" if count == 1 else f"{count} accounts"
+        record = history.get(server.lower()) or {}
+        if record.get("last_ok"):
+            print(
+                f"[brokers] {server} ok: {accounts} ({broker}), last logged in "
+                f"{age_text(record['last_ok'])}",
+                flush=True,
+            )
+            continue
+        unseen[server] = wanted[server]
+        when = age_text(record.get("last_refused"))
+        if when:
+            print(
+                f"[brokers] {server} has not logged in from this host: {accounts} "
+                f"({broker}); last attempt {when} was refused "
+                f"({record.get('refused')}) - log in by hand once for {broker} in "
+                "any terminal on this host and every account on it works",
+                flush=True,
+            )
+        else:
+            print(
+                f"[brokers] {server} has not been tried on this host: {accounts} "
+                f"({broker}) - the first login will show whether it works; if it "
+                f"is refused, log in by hand once for {broker} in any terminal here",
+                flush=True,
+            )
+    if unseen:
+        print(
+            "[brokers] broker server(s) with no successful login here: "
+            + ", ".join(sorted(unseen)),
+            flush=True,
+        )
+    elif wanted:
+        print(
+            "[brokers] every account this host can claim has logged in from here",
+            flush=True,
+        )
+    return unseen
 
 
 def keep_slot_seed(terminal):
@@ -2020,12 +2530,19 @@ def open_session(row, terminal=None, reuse_running=False):
                     # fallback must not stay at the pre-run snapshot and undo a
                     # working login.
                     refresh_slot_seed(path)
+                    # Its server list is whole now too, so what this folder
+                    # learned goes to the host and the host's comes back.
+                    share_servers(path)
         else:
             # Nobody is holding the folder, so an account file newer than the
             # seed was written while this supervisor was down - the one hand
             # login MT5 insists on. Take it before any reset can put the older
             # seed back over it.
             adopt_hand_login(path)
+            # And before it starts: a broker whose servers are in no file here
+            # cannot be resolved, for any account, on any slot. One folder that
+            # has learned it is enough for the rest of the fleet from now on.
+            share_servers(path)
 
         for attempt in range(2):  # one retry: a stale terminal often clears on shutdown
             # Attach without credentials first. On a terminal that has
@@ -2247,6 +2764,10 @@ def terminal_session_lost():
     """
     try:
         info = mt5.terminal_info()
+    except AttributeError:
+        # An older package without `terminal_info`: nothing to judge from, and a
+        # dead pipe still fails the read itself.
+        return False
     except Exception:  # noqa: BLE001 - a dead IPC pipe is a lost session too
         return True
     if info is None:
@@ -2266,12 +2787,17 @@ def relogin(row):
     except Exception:  # noqa: BLE001 - a bad blob needs a new connect from the app
         return False
     server = canonical_server_name(row.get("broker_name"), row["server"])
+    login = int(row["account_login"])
     try:
-        return bool(
-            mt5.login(int(row["account_login"]), password=password, server=server)
-        )
+        if not mt5.login(login, password=password, server=server):
+            return False
     except Exception:  # noqa: BLE001
         return False
+    # An accepted request is not a session: the watch loop called this once the
+    # terminal had already dropped its link, so a `True` from the call alone sent
+    # it back to reading an unauthorised terminal - the row stayed `connected`
+    # and nothing was journaled. The link has to come back for this to count.
+    return session_is_live(login, SESSION_SETTLE_SECONDS)
 
 
 # Which accounts still owe a full-year read, and how many reads they get. A
@@ -2343,6 +2869,17 @@ def read_closed(row):
     Assumes a session is already open, so a fleet worker can read without
     closing the terminal it is about to watch through.
     """
+    # A terminal sitting on MT5's login dialog answers a history read with an
+    # empty list, not an error. That is the same answer as a quiet account, so an
+    # unauthorized session was read as "0 closed trades", marked synced, and the
+    # cursor moved over closes that were never seen - the app showed a connected
+    # account while nothing was being journaled. Refuse the read instead: the
+    # caller reports it, the slot is reset, and the next attempt logs in again.
+    if terminal_session_lost():
+        raise RuntimeError(
+            "the terminal is not authorised (MT5 is showing a login dialog); an "
+            "empty history is not the same as no closed trades"
+        )
     user_id = row["user_id"]
     offset = server_offset(row)
     since = None
@@ -2391,12 +2928,23 @@ def read_closed(row):
             error="",
             attempt_at=row.get("last_attempt_at"),
         )
-    else:
+    elif trades or start is None:
         marked = mark(
             user_id,
             "connected",
             error="",
             synced_at=datetime.now(timezone.utc).isoformat(),
+            attempt_at=row.get("last_attempt_at"),
+        )
+    else:
+        # A backfill that found nothing is a download still in progress, not a
+        # synced account. Advancing the cursor here is what made the app claim a
+        # connection was live while a year of closes had never been seen: the
+        # marker survives, so the year is read again next cycle.
+        marked = mark(
+            user_id,
+            "connected",
+            error="",
             attempt_at=row.get("last_attempt_at"),
         )
     # Only a row that was not already live is news: a stale `connected` row is
@@ -2434,7 +2982,20 @@ def sync_one(row, terminal=None):
         # "Connecting…" for the minutes a first year-long read takes, on an
         # account that was already live. The cursor is untouched — only
         # `read_closed` moves `last_sync_at`, and only when it delivered rows.
-        mark(user_id, "connected", attempt_at=row.get("last_attempt_at"))
+        #
+        # "Logged in" is not the same as "linked", though: `account_info()`
+        # answers from the terminal's own cache, so a slot whose broker session
+        # has gone (or that is sitting on MT5's login dialog) still reports the
+        # account number. Publishing the card on that alone is how the app said
+        # "Connected" for an account that was not connected in the terminal at
+        # all. The claim above already left the row at `connecting`, which is the
+        # truth for that state, and `read_closed` publishes `connected` itself
+        # once a read comes back.
+        if not terminal_session_lost():
+            mark(user_id, "connected", attempt_at=row.get("last_attempt_at"))
+            # The only honest evidence this host has about a broker: the login
+            # worked here. `startup_broker_check` reports exactly this.
+            record_server_outcome(row.get("server"), "ok", row.get("broker_name"))
         synced = read_closed(row)
         # The session is still open, so this is the moment the stop can be
         # enforced for an account that is about to have its terminal closed.
@@ -2572,6 +3133,18 @@ def reconcile(row):
     return read_closed(fresh)
 
 
+def account_withdrawn(user_id):
+    """Whether the app's Disconnect has withdrawn this account.
+
+    `DELETE /api/broker/connection` wipes the credential and sets the row to
+    `disconnected`. That is different from a reconnect (`pending`, a new login
+    that needs the terminal) and from an unreadable row (None, which must not
+    stop anything).
+    """
+    state = connection_state(user_id)
+    return state is not None and state.get("status") == "disconnected"
+
+
 def watch(row, terminal=None, contended=True, should_yield=None):
     """
     Stay logged in and journal a close within `WATCH_SECONDS`.
@@ -2582,10 +3155,26 @@ def watch(row, terminal=None, contended=True, should_yield=None):
     when this account is no longer connected.
     """
     user_id = row["user_id"]
+    active_terminal = terminal
+    disconnected = False
     try:
+        # The customer can press Disconnect between `sync_one` finishing and this
+        # session being opened. Reopening then would log a withdrawn account back
+        # in with a password the app has already wiped, so check first: the
+        # disconnect is what frees this terminal for the next account.
+        before = connection_state(user_id)
+        if before is not None and before.get("status") != "connected":
+            disconnected = before.get("status") == "disconnected"
+            print(
+                f"  {user_id[:8]}… connection is {before.get('status')}; "
+                "not reopening the terminal"
+            )
+            return disconnected
         # A fleet slot has just opened and logged in this terminal in `sync_one`;
         # the session to keep is that one, not a second start of the same folder.
-        open_session(row, terminal, reuse_running=terminal is not None)
+        active_terminal = open_session(
+            row, terminal, reuse_running=terminal is not None
+        ) or terminal
         offset = server_offset(row)
         now = datetime.now(timezone.utc)
         since = None
@@ -2629,8 +3218,17 @@ def watch(row, terminal=None, contended=True, should_yield=None):
             f"(close latency ~{WATCH_SECONDS:.0f}s)"
         )
 
-        last_claim = time.monotonic()
+        last_status = time.monotonic()
         last_reconcile = time.monotonic()
+        # A fleet slot is the only session on its terminal and claims nothing, so
+        # checking whether its account is still there can run faster than the
+        # cycle: that check is what turns a Disconnect into a free slot. The
+        # sequential watch also has to claim(), which stays on CYCLE_SECONDS.
+        status_seconds = (
+            CYCLE_SECONDS
+            if contended
+            else min(CYCLE_SECONDS, FLEET_STATUS_SECONDS)
+        )
         while True:
             time.sleep(WATCH_SECONDS)
             enforce_lock(row)
@@ -2680,8 +3278,8 @@ def watch(row, terminal=None, contended=True, should_yield=None):
                 except Exception as error:  # noqa: BLE001 - the watch must survive it
                     print(f"  [warn] catch-up read failed: {error}", flush=True)
 
-            if time.monotonic() - last_claim >= CYCLE_SECONDS:
-                last_claim = time.monotonic()
+            if time.monotonic() - last_status >= status_seconds:
+                last_status = time.monotonic()
                 # The account may have been disconnected, or disconnected and
                 # reconnected, while this session was open. Both show up as a
                 # status that is no longer `connected`, and both have to let go
@@ -2719,11 +3317,12 @@ def watch(row, terminal=None, contended=True, should_yield=None):
                     reason = ""
                 if release:
                     current_status = (state or {}).get("status")
+                    disconnected = current_status == "disconnected"
                     print(
                         f"  {user_id[:8]}… connection is {current_status or 'gone'}"
                         f"{reason}; releasing the terminal"
                     )
-                    return
+                    return disconnected
                 # Fleet only: an account with no terminal to go to. This one is
                 # only "first" by luck of the queue, so let it take a turn.
                 if should_yield is not None and should_yield():
@@ -2734,6 +3333,23 @@ def watch(row, terminal=None, contended=True, should_yield=None):
                     return
     finally:
         mt5.shutdown()
+        if disconnected:
+            # The app's DELETE has withdrawn this account and wiped its password.
+            # Forget the folder it was pinned to and close only the terminal that
+            # held it; a fleet worker restores the slot's seed before the folder
+            # goes to somebody else.
+            forget_terminal(terminal_key(row))
+            if active_terminal:
+                stop_terminal_process(active_terminal)
+            report_event(
+                row["user_id"],
+                "sync.disconnected",
+                {
+                    "broker": row.get("broker_name") or "",
+                    "server": row.get("server") or "",
+                    "account_suffix": str(row.get("account_login") or "")[-4:],
+                },
+            )
 
 
 # What `/api/sync` answers when the subscription no longer covers syncing, as
@@ -2790,6 +3406,11 @@ def report_failure(row, error):
     """Mark the account failed and tell the customer once per breakdown."""
     user_id = row["user_id"]
     print(f"  {user_id[:8]}… failed: {error}")
+    # A folder that does not know the broker's servers fails every account on
+    # that broker the same way. Remember it per broker, so the next start can say
+    # which broker is the problem instead of which customer looked broken.
+    if is_broker_refusal(error):
+        record_server_outcome(row.get("server"), str(error), row.get("broker_name"))
     try:
         marked = mark(
             user_id,
@@ -2913,6 +3534,67 @@ def retire_folder_after_failure(done, free, folder_bad, attempted, terminals=())
     return next_slot_for_retry(done["row"]["user_id"], free, folder_bad, attempted)
 
 
+def acquire_instance_lock(path=None):
+    """Hold this host's single supervisor slot, or return None if it is taken.
+
+    A stopped Windows task kills the wrapper, not the python children it started,
+    and those keep claiming accounts with the code they were loaded with. The
+    new supervisor then shares every account with the ghost: one closes the
+    terminal the other is reading, the row flips `connected` -> `connecting`
+    every few minutes, the cursor stops advancing, and closes never land. Two
+    processes were indistinguishable in the log, so the lock makes the second
+    one say so and exit instead. The handle is returned because the lock lives
+    exactly as long as it is open.
+    """
+    lock_path = Path(path or (Path(__file__).with_name("supervisor.lock")))
+    try:
+        handle = open(lock_path, "a+b")
+    except OSError as error:
+        # A read-only or missing folder must not stop the sync; a duplicate is
+        # the lesser risk on a host that cannot hold a file open.
+        print(f"[warn] could not open {lock_path} ({error}); running without the lock")
+        return True
+    try:
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
+def stalled_slots(assigned_at, now, timeout=JOB_TIMEOUT_SECONDS):
+    """Slots that have held an account longer than any real sync takes.
+
+    Pure so the scheduler's watchdog can be tested without a fleet: the slots
+    returned here are restarted and their account reported, which is the only
+    way a wedged worker stops being invisible to the app.
+    """
+    return [
+        slot
+        for slot, since in list(assigned_at.items())
+        if now - since >= timeout
+    ]
+
+
+def enqueue_slot_job(slot, row, job_queues):
+    """Deliver an account to the worker that owns the requested terminal slot.
+
+    A shared work queue lets any idle worker consume a retry, even though the
+    scheduler has already marked a specific slot busy. That makes the ledger lie:
+    the account runs on a different terminal than the one being quarantined or
+    released. Keep job queues private to their slot; only results are shared.
+    """
+    job_queues[slot].put((row["user_id"], row))
+
+
 def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None):
     """One terminal, one account at a time, in its own process.
 
@@ -2937,6 +3619,7 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None):
             return
         _, row = job
         error = ""
+        withdrawn = False
         started = time.monotonic()
         print(
             f"[slot {slot}] {row['user_id'][:8]}… {row.get('server') or '?'} "
@@ -2953,27 +3636,76 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None):
         try:
             sync_one(row, terminal)
             if WATCH_SECONDS > 0:
-                watch(row, terminal, contended=False, should_yield=should_yield)
+                withdrawn = (
+                    watch(row, terminal, contended=False, should_yield=should_yield)
+                    is True
+                )
+            else:
+                # No watch means nothing else would notice the disconnect, and
+                # this slot would stay attached to an account that left.
+                withdrawn = account_withdrawn(row["user_id"])
+                if withdrawn:
+                    forget_terminal(terminal_key(row))
+                    report_event(
+                        row["user_id"],
+                        "sync.disconnected",
+                        {
+                            "broker": row.get("broker_name") or "",
+                            "server": row.get("server") or "",
+                            "account_suffix": str(row.get("account_login") or "")[-4:],
+                        },
+                    )
         except Exception as exc:  # noqa: BLE001 - the supervisor reports it
             error = str(exc) or type(exc).__name__
         finally:
             mt5.shutdown()
         quarantined = False
-        if error:
-            # The failed attempt has left its account in the slot, and the next
-            # start would boot that instead of a clean one: close it and put the
-            # account file back so the retry is a first attempt again. When the
-            # terminal refuses to close, the slot is reported instead, because
-            # its account file must not be rewritten under a live process.
+        if error or withdrawn:
+            # A failed attempt or an explicit app disconnect must not leave the
+            # previous account attached to a fleet folder. Stop it and restore
+            # the seed before making this slot available to another user. When
+            # the terminal refuses to close, quarantine the slot rather than
+            # rewrite its account file under a live process.
             quarantined = reset_slot(terminal) is False
+        if withdrawn:
+            # After the reset, so the event says the slot really is back in the
+            # pool rather than "about to be".
+            report_event(
+                row["user_id"],
+                "sync.forfeited",
+                {
+                    "slot": slot,
+                    "fleet_size": FLEET_SIZE,
+                    "quarantined": quarantined,
+                },
+            )
         print(
             f"[slot {slot}] {row['user_id'][:8]}… done"
             f"{': ' + error if error else ''}",
             flush=True,
         )
         results.put(
-            {"slot": slot, "row": row, "error": error, "quarantined": quarantined}
+            {
+                "slot": slot,
+                "row": row,
+                "error": error,
+                "quarantined": quarantined,
+                "withdrawn": withdrawn,
+            }
         )
+
+
+def fleet_summary(size, free, busy, forfeited, quarantined):
+    """One line saying how much of the fleet is actually serving accounts.
+
+    A forfeited slot is free already: its account disconnected on purpose and
+    its terminal was closed. It is counted separately because it is capacity a
+    customer gave up, not capacity that is in use.
+    """
+    return (
+        f"  [fleet] {len(free)} free, {len(busy)} in use of {size}; "
+        f"{len(forfeited)} forfeited, {len(quarantined)} quarantined"
+    )
 
 
 def run_fleet():
@@ -2989,6 +3721,10 @@ def run_fleet():
     terminals = fleet_terminals()[:size]
     for terminal in terminals:
         keep_slot_seed(terminal)
+    # Before any slot opens a terminal: say which brokers this host can log in
+    # to, so a broker it has never seen is a named warning rather than a run of
+    # `IPC timeout` on accounts that turn out to be fine.
+    startup_broker_check()
     if size < FLEET_SIZE:
         print(
             f"[capacity] FLEET_SIZE={FLEET_SIZE} but only {size} slot(s) fit in "
@@ -2998,7 +3734,10 @@ def run_fleet():
             "more at once.",
             flush=True,
         )
-    jobs, results = mp.Queue(), mp.Queue()
+    # One work queue per worker: retries and normal assignments must run on the
+    # exact terminal slot recorded in `busy`. Results remain shared because any
+    # worker may finish first.
+    job_queues, results = [mp.Queue() for _ in range(size)], mp.Queue()
     # How many accounts are waiting for a terminal right now. Shared, because it
     # is the slots that have to decide to give one back.
     waiting = mp.Value("i", 0)
@@ -3009,7 +3748,7 @@ def run_fleet():
             args=(
                 slot,
                 terminals[slot],
-                jobs,
+                job_queues[slot],
                 results,
                 waiting,
                 str(Path(__file__).with_name(f"fleet-slot-{slot}.log")),
@@ -3025,6 +3764,10 @@ def run_fleet():
 
     free = list(range(size))
     busy = {}
+    # When each busy slot was handed its account, and that account's row, so a
+    # worker that never reports can be timed out and its customer told.
+    assigned_at = {}
+    held_row = {}
     # Slots whose terminal would not close. Their account files are left alone
     # and they get no account until the process is gone: a single unkillable
     # terminal otherwise answers `IPC timeout` for the whole fleet.
@@ -3035,6 +3778,11 @@ def run_fleet():
     folder_bad = {}
     # Which slots this account has already been refused by in its current round.
     attempted = {}
+    # Slots whose account disconnected on purpose and left the terminal behind.
+    # The slot is already free; this is what the log reports as forfeited until a
+    # new account is given the folder.
+    forfeited = {}
+    reported = None
     try:
         while True:
             session_reminders()
@@ -3059,6 +3807,8 @@ def run_fleet():
                 except queue.Empty:
                     break
                 busy.pop(done["slot"], None)
+                assigned_at.pop(done["slot"], None)
+                held_row.pop(done["slot"], None)
                 error = done["error"]
                 user_id = done["row"]["user_id"]
                 if done.get("quarantined"):
@@ -3069,6 +3819,14 @@ def run_fleet():
                     )
                 elif done["slot"] not in folder_bad and done["slot"] not in free:
                     free.append(done["slot"])
+                if done.get("withdrawn"):
+                    forfeited[done["slot"]] = time.monotonic()
+                    print(
+                        f"  [slot {done['slot']}] account disconnected; terminal "
+                        "closed and the slot is back in the pool for the next "
+                        "sign-in",
+                        flush=True,
+                    )
                 if not error:
                     attempted.pop(user_id, None)
                     continue
@@ -3077,7 +3835,9 @@ def run_fleet():
                 )
                 if slot is not None:
                     busy[slot] = user_id
-                    jobs.put((user_id, done["row"]))
+                    assigned_at[slot] = time.monotonic()
+                    held_row[slot] = done["row"]
+                    enqueue_slot_job(slot, done["row"], job_queues)
                     print(
                         f"  {user_id[:8]}… moving to slot {slot}: the folder, "
                         "not the account, refused the login"
@@ -3089,10 +3849,44 @@ def run_fleet():
             # A slot that died mid-account never reports, and without this its
             # account would be stuck `connecting` and its terminal unused for as
             # long as the supervisor runs.
+            now = time.monotonic()
+            for slot in stalled_slots(assigned_at, now):
+                user_id = busy.pop(slot, None)
+                row = held_row.pop(slot, None) or {"user_id": user_id}
+                assigned_at.pop(slot, None)
+                minutes = JOB_TIMEOUT_SECONDS // 60
+                print(
+                    f"  [warn] slot {slot} held {str(user_id)[:8]}… for {minutes} "
+                    "minutes without reporting; restarting the slot",
+                    flush=True,
+                )
+                process = workers[slot]
+                if process.is_alive():
+                    process.terminate()
+                    process.join(timeout=10)
+                # The terminal may be the reason the worker is wedged, so it is
+                # closed with the worker. A folder that will not close is
+                # quarantined, exactly as a failed attempt would do.
+                if stop_terminal_process(terminals[slot]) is False:
+                    quarantined.add(slot)
+                    print(
+                        f"  [warn] slot {slot} left out of the rotation until "
+                        "its terminal exits"
+                    )
+                elif slot not in folder_bad and slot not in free:
+                    free.append(slot)
+                workers[slot] = spawn(slot)
+                attempted.pop(user_id, None)
+                # Marked failed rather than left `connecting`: the customer sees
+                # a retryable card instead of a spinner that never resolves.
+                report_failure(row, "sync timed out on this host")
+
             for slot, process in enumerate(workers):
                 if slot in busy and not process.is_alive():
                     print(f"[warn] slot {slot} died mid-account; restarting it")
                     busy.pop(slot, None)
+                    assigned_at.pop(slot, None)
+                    held_row.pop(slot, None)
                     if slot in quarantined:
                         # Its terminal may still be holding the folder; only the
                         # release check above may put this slot back in service.
@@ -3118,12 +3912,25 @@ def run_fleet():
                     continue
                 slot = free.pop(0)
                 busy[slot] = row["user_id"]
+                assigned_at[slot] = time.monotonic()
+                held_row[slot] = row
                 assigned.add(row["user_id"])
-                jobs.put((row["user_id"], row))
+                forfeited.pop(slot, None)
+                enqueue_slot_job(slot, row, job_queues)
             waiting.value = sum(1 for row in rows if row["user_id"] not in assigned)
+            # Said once per change, not every cycle: a fleet with a forfeited or
+            # quarantined slot is not broken, but it is running short, and that
+            # should be visible without reading every slot's log.
+            counts = (len(forfeited), len(quarantined))
+            if counts != reported:
+                reported = counts
+                print(
+                    fleet_summary(size, free, busy, forfeited, quarantined),
+                    flush=True,
+                )
             time.sleep(CYCLE_SECONDS)
     finally:
-        for _ in workers:
+        for jobs in job_queues:
             jobs.put(None)
         for worker in workers:
             worker.join(timeout=10)
@@ -3137,6 +3944,16 @@ def main():
     args = parser.parse_args()
 
     check_config()
+    lock = acquire_instance_lock()
+    if lock is None:
+        print(
+            "[fatal] another supervisor is already running on this host. It will "
+            "keep claiming accounts with the code it was started with, so this "
+            "one exits instead of fighting it: run "
+            "`Get-Process python | Stop-Process -Force`, then start the task "
+            "once."
+        )
+        return 1
     if FLEET_SIZE:
         if args.once:
             print("[fleet] --once is one sequential pass; run without it for the fleet")
@@ -3145,6 +3962,7 @@ def main():
             return
 
     print("MTL Ledger supervisor - polling for connections")
+    startup_broker_check()
 
     while True:
         session_reminders()
@@ -3176,4 +3994,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)

@@ -66,6 +66,13 @@ function Clear-StraySupervisors {
     Start-Sleep -Seconds 2
 }
 
+# A line on stderr is log text, not a crash. With `$ErrorActionPreference = 'Stop'`
+# a native command's stderr output became a terminating error here, so a single
+# Python warning (a SyntaxWarning from one escape sequence, say) was written as
+# "supervisor crashed" and a healthy supervisor was killed and restarted every
+# RestartSeconds - which looks exactly like a supervisor that does nothing.
+$ErrorActionPreference = 'Continue'
+
 if ($Once) {
     # -u: without it python block-buffers stdout into the log and a stalled
     # account leaves nothing to read.
@@ -91,11 +98,7 @@ Clear-StraySupervisors
 while ($true) {
     Rotate-Log
     Write-Log "starting $Script"
-    try {
-        & $Python -u $Script *>> $Log
-        Write-Log "supervisor exited with code $LASTEXITCODE"
-    } catch {
-        Write-Log "supervisor crashed: $($_.Exception.Message)"
-    }
+    & $Python -u $Script *>> $Log
+    Write-Log "supervisor exited with code $LASTEXITCODE"
     Start-Sleep -Seconds $RestartSeconds
 }

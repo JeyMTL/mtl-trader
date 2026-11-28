@@ -9,6 +9,13 @@
 #
 #   powershell -ExecutionPolicy Bypass -File spread-slot-login.ps1 -Source C:\MT5-Fleet\slot-01
 #
+# The login alone is not always enough. `config\servers.dat` is the list of
+# broker servers the folder can resolve; a slot that has never held that broker
+# answers every login with `IPC timeout` even with the right account file,
+# because the server name is looked up locally before anything reaches the
+# network. So the seed login's server list is carried across as well - that is
+# what makes a broker the fleet has never served work on all slots at once.
+#
 # The fleet must be stopped: MT5 writes accounts.dat when it exits, so copying
 # under a live terminal either misses the login or corrupts the file.
 
@@ -27,6 +34,12 @@ if (-not (Test-Path -LiteralPath $sourceFile)) {
 }
 if ((Get-Item -LiteralPath $sourceFile).Length -eq 0) {
     throw "$sourceFile is empty - that slot has not authenticated yet."
+}
+
+$sourceServers = Join-Path $sourceDir 'config\servers.dat'
+if (-not (Test-Path -LiteralPath $sourceServers)) {
+    Write-Warning "No servers.dat in $(Split-Path $sourceDir -Leaf). The other slots keep their own server list, so only a broker they already know can log in there."
+    $sourceServers = ''
 }
 
 $slots = @(Get-ChildItem -Path $FleetDir -Directory |
@@ -56,8 +69,14 @@ foreach ($slot in $slots) {
     # The seed is what a failed attempt restores, so it has to carry the login
     # as well or the very first failure puts the wizard back.
     Copy-Item -LiteralPath $sourceFile -Destination $seed -Force
+    if ($sourceServers) {
+        # The source folder learned this broker's servers with its hand login.
+        # Without the file the copied account logs in to a name this slot has
+        # never heard of, which reads as `IPC timeout` on every attempt.
+        Copy-Item -LiteralPath $sourceServers -Destination (Join-Path $config 'servers.dat') -Force
+    }
     $copied++
-    "  {0}  accounts.dat + seed ({1} bytes)" -f $slot.Name, (Get-Item -LiteralPath $account).Length
+    "  {0}  accounts.dat + seed ({1} bytes){2}" -f $slot.Name, (Get-Item -LiteralPath $account).Length, $(if ($sourceServers) { ', servers.dat' } else { '' })
 }
 
 "copied the login from $(Split-Path $sourceDir -Leaf) to $copied slot(s)"
