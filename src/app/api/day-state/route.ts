@@ -18,6 +18,7 @@ import {
 } from '@/lib/daily-stop'
 import { zonedDayBounds } from '@/lib/timezone'
 import { loadDayTrades } from '@/lib/day-trades'
+import { notifyFreezerRelease } from '@/lib/push-events'
 import type { AccountState } from '@/lib/subscription'
 
 /**
@@ -305,6 +306,14 @@ export async function POST(req: Request) {
     if (error) {
       logEvent('error', 'day_state.override', { userId: user.id, error: error.message })
       return apiError('day_state.override', error, 500, 'Could not save the override.')
+    }
+
+    // The phone may be covering MetaTrader after a push and have no journal open
+    // to notice the lift. Nothing about the answer above may depend on it.
+    try {
+      await notifyFreezerRelease(user.id, loaded.state.dayKey)
+    } catch (failure: unknown) {
+      logEvent('warn', 'day_state.release_push', { userId: user.id, error: failure })
     }
 
     return NextResponse.json({ ok: true })

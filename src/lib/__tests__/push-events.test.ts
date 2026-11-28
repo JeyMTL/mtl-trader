@@ -14,9 +14,21 @@ const state = vi.hoisted(() => ({
   userZones: [] as Row[],
   /** Every window the users query asked for, so the trial cut-off is testable. */
   windows: [] as { gt?: string; lte?: string }[],
-  sends: [] as { userId: string; title: string; body: string }[],
+  sends: [] as {
+    userId: string
+    title?: string
+    body?: string
+    data?: Record<string, string>
+    silent?: boolean
+  }[],
   sendResult: { sent: 1, failed: 0, skipped: false },
   deleted: [] as Row[],
+  /** The daily-stop reads: one playbook, one profile, one day row, one trade list. */
+  playbookSingle: null as Row | null,
+  profileSingle: null as Row | null,
+  dayRow: null as Row | null,
+  rowError: null as { message: string; code?: string } | null,
+  dayTrades: [] as Row[],
 }))
 
 /** Just enough query builder for the three tables this module touches. */
@@ -37,6 +49,17 @@ function chain(table: string) {
       filters[column] = value
       return build
     },
+    maybeSingle: async () => {
+      if (table === 'playbooks') return { data: state.playbookSingle, error: state.rowError }
+      if (table === 'users') return { data: state.profileSingle, error: state.rowError }
+      if (table === 'trading_days') return { data: state.dayRow, error: null }
+      return { data: null, error: null }
+    },
+    gte: () => build,
+    lt: () => build,
+    is: () => build,
+    then: (resolve: (value: unknown) => unknown) =>
+      Promise.resolve({ data: [], error: null }).then(resolve),
     gt: (column: string, value: unknown) => {
       filters[`gt:${column}`] = value
       return build
@@ -85,16 +108,29 @@ vi.mock('@/lib/server-auth', () => ({
 vi.mock('@/lib/push', () => ({
   sendPushToUser: async (
     userId: string,
-    notification: { title: string; body: string }
+    notification: {
+      title?: string
+      body?: string
+      data?: Record<string, string>
+      silent?: boolean
+    }
   ) => {
     state.sends.push({ userId, ...notification })
     return state.sendResult
   },
 }))
 
+// The daily-stop push only needs the trade list. Reading it from the real
+// tables is covered where that code lives.
+vi.mock('@/lib/day-trades', () => ({
+  loadDayTrades: async () => state.dayTrades,
+}))
+
 vi.mock('@/lib/log', () => ({ logEvent: () => {} }))
 
 import {
+  notifyDailyStop,
+  notifyFreezerRelease,
   notifyPropBreach,
   notifySessionStarting,
   notifyTrialEnding,
@@ -128,6 +164,11 @@ beforeEach(() => {
   state.sends = []
   state.sendResult = { sent: 1, failed: 0, skipped: false }
   state.deleted = []
+  state.playbookSingle = null
+  state.profileSingle = null
+  state.dayRow = null
+  state.rowError = null
+  state.dayTrades = []
 })
 
 describe('prop breach notifications', () => {
@@ -202,6 +243,114 @@ describe('prop breach notifications', () => {
 
     expect(await sweepPropBreaches()).toBe(2)
     expect(state.sends).toHaveLength(2)
+  })
+})
+
+describe('covering MetaTrader from the server', () => {
+  const at = new Date('2026-11-28T14:00:00Z')
+
+  function softDay(over: Row = {}) {
+    state.playbookSingle = {
+      daily_loss_limit: 500,
+      max_trades_per_day: 3,
+      lock_mode: 'soft',
+      ...over,
+    }
+    state.profileSingle = {
+      timezone: 'UTC',
+      subscription_tier: 'basic',
+      subscription_status: 'active',
+      trial_ends_at: null,
+      current_period_end: null,
+      max_trades: 0,
+    }
+    state.dayTrades = [
+      { id: 't1', pnl: -520, close_time: '2026-11-28T13:00:00Z' },
+    ]
+  }
+
+  it('sends the cover as data only, because a banner runs no app code', async () => {
+    softDay()
+
+    expect(await notifyDailyStop('u1', at)).toBe(true)
+
+    expect(state.sends).toHaveLength(1)
+    expect(state.sends[0].silent).toBe(true)
+    expect(state.sends[0].title).toBeUndefined()
+    expect(state.sends[0].data).toMatchObject({ kind: 'mt5_lock', active: '1' })
+    expect(state.sends[0].data?.until).toBe('2026-11-29T00:00:00.000Z')
+  })
+
+  it('says nothing while the day is still inside its budget', async () => {
+    softDay()
+    state.dayTrades = [{ id: 't1', pnl: -10, close_time: '2026-11-28T13:00:00Z' }]
+
+    expect(await notifyDailyStop('u1', at)).toBe(false)
+    expect(state.sends).toEqual([])
+  })
+
+  it('leaves a hard lock to the journal wall', async () => {
+    // A wall cannot cover an app that is not running, so there is nothing for
+    // the phone to do here.
+    softDay({ lock_mode: 'hard' })
+    // A hard lock needs the Pro tools that enforce it, or it degrades to soft.
+    state.profileSingle = {
+      ...state.profileSingle,
+      subscription_status: 'trial',
+      trial_ends_at: '2026-12-10T00:00:00Z',
+    }
+
+    expect(await notifyDailyStop('u1', at)).toBe(false)
+    expect(state.sends).toEqual([])
+  })
+
+  it('covers once for the day, not once per synced trade', async () => {
+    softDay()
+
+    await notifyDailyStop('u1', at)
+    await notifyDailyStop('u1', new Date('2026-11-28T14:05:00Z'))
+
+    expect(state.sends).toHaveLength(1)
+  })
+
+  it('stays quiet when the stop was already lifted today', async () => {
+    softDay()
+    // An override is one grace run: nothing closed since it, so the day is open.
+    state.dayRow = { override_at: '2026-11-28T13:30:00Z' }
+    state.dayTrades = [
+      { id: 't1', pnl: -520, close_time: '2026-11-28T13:00:00Z' },
+    ]
+
+    expect(await notifyDailyStop('u1', at)).toBe(false)
+    expect(state.sends).toEqual([])
+  })
+
+  it('re-covers the day if the fresh budget goes too', async () => {
+    softDay()
+    state.dayRow = { override_at: '2026-11-28T13:30:00Z' }
+    state.dayTrades = [
+      { id: 't1', pnl: -520, close_time: '2026-11-28T13:00:00Z' },
+      { id: 't2', pnl: -510, close_time: '2026-11-28T13:45:00Z' },
+    ]
+
+    expect(await notifyDailyStop('u1', at)).toBe(true)
+    expect(state.sends).toHaveLength(1)
+  })
+
+  it('does not fail the caller when the rules cannot be read', async () => {
+    softDay()
+    state.rowError = { message: 'boom' }
+
+    expect(await notifyDailyStop('u1', at)).toBe(false)
+  })
+
+  it('lifts the cover with the same channel', async () => {
+    expect(await notifyFreezerRelease('u1', '2026-11-28')).toBe(true)
+    expect(state.sends[0].silent).toBe(true)
+    expect(state.sends[0].data).toMatchObject({ kind: 'mt5_lock', active: '0' })
+
+    // A second lift for the same day is not news.
+    expect(await notifyFreezerRelease('u1', '2026-11-28')).toBe(false)
   })
 })
 

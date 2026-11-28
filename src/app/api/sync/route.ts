@@ -6,7 +6,7 @@ import { hasValidBearer } from '@/lib/auth-guards'
 import { apiError, logEvent } from '@/lib/log'
 import { readJsonBody } from '@/lib/request'
 import { checkFeature, syncRefusalMessage } from '@/lib/plan-guard'
-import { notifyPropBreach } from '@/lib/push-events'
+import { notifyDailyStop, notifyPropBreach } from '@/lib/push-events'
 
 /**
  * Trade ingest for the desktop agent and the hosted sync supervisor.
@@ -397,6 +397,14 @@ export async function POST(req: Request) {
         await notifyPropBreach(userId)
       } catch (error: unknown) {
         logEvent('warn', 'sync.prop_breach', { userId, error })
+      }
+      // The trade that just landed can be the one that ended the day, and the
+      // phone running MetaTrader has no journal open to notice it. Same rule as
+      // above: a notification must never fail the sync.
+      try {
+        await notifyDailyStop(userId)
+      } catch (error: unknown) {
+        logEvent('warn', 'sync.daily_stop', { userId, error })
       }
     }
 

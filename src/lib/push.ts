@@ -112,7 +112,21 @@ async function accessToken(account: ServiceAccount): Promise<string | null> {
  */
 export async function sendPushToUser(
   userId: string,
-  notification: { title: string; body: string; data?: Record<string, string> }
+  notification: {
+    title?: string
+    body?: string
+    data?: Record<string, string>
+    /**
+     * Send the data with no notification attached.
+     *
+     * Android shows a message that carries a `notification` payload itself and
+     * never runs app code for it while the app is in the background or killed.
+     * A data-only message is the opposite: no banner, and the app's background
+     * handler runs. That is the only way to reach a phone whose journal is not
+     * running — which is exactly the phone that has MetaTrader open.
+     */
+    silent?: boolean
+  }
 ): Promise<SendResult> {
   const account = serviceAccount()
   if (!account) return { sent: 0, failed: 0, skipped: true }
@@ -142,10 +156,21 @@ export async function sendPushToUser(
       body: JSON.stringify({
         message: {
           token: row.token,
-          notification: { title: notification.title, body: notification.body },
+          ...(notification.silent || !notification.title || !notification.body
+            ? {}
+            : { notification: { title: notification.title, body: notification.body } }),
           data: notification.data ?? {},
           android: { priority: 'high' },
-          apns: { payload: { aps: { sound: 'default' } } },
+          apns: {
+            payload: {
+              // A silent message is `content-available` on iOS: no banner, and
+              // delivered in the background. Nothing reads it there yet, but the
+              // sending side stays honest about what it is asking for.
+              aps: notification.silent
+                ? { 'content-available': 1 }
+                : { sound: 'default' },
+            },
+          },
         },
       }),
     })

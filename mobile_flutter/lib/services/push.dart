@@ -7,6 +7,30 @@ import 'package:flutter/foundation.dart';
 
 import '../core/config.dart';
 import 'journal_api.dart';
+import 'mt5_freezer.dart';
+
+/// Runs in its own isolate when a data-only push arrives and the journal is not
+/// in front — including when the app was killed.
+///
+/// This is the only place the server can reach a phone whose app is not open,
+/// which is exactly the phone sitting in MetaTrader. It writes the soft lock's
+/// answer to the store the accessibility service reads; the service's listener
+/// then puts the cover up. A notification-type message never reaches here on
+/// Android, so `notifyDailyStop` sends data only.
+@pragma('vm:entry-point')
+Future<void> mt5CoverBackgroundHandler(RemoteMessage message) async {
+  try {
+    await Mt5Freezer.applyPush(message.data);
+    // One line, because "the cover did not appear" has to be distinguishable
+    // from "the message never arrived" when a trader reports it.
+    debugPrint('mt5 cover applied: ${message.data}');
+  } catch (error, stack) {
+    // A background isolate that throws is invisible unless it is said out loud,
+    // and "the cover did not appear" needs to distinguish this from a message
+    // that never arrived.
+    debugPrint('mt5CoverBackgroundHandler failed: $error\n$stack');
+  }
+}
 
 /// Server-sent notifications, delivered by Firebase Cloud Messaging.
 ///
@@ -35,6 +59,7 @@ class PushService {
   static Future<FirebaseMessaging?>? _setup;
   static JournalApi? _api;
   static bool _failed = false;
+  static bool _listening = false;
 
   /// Whether this build carries a Firebase project.
   static bool get isConfigured => AppConfig.pushConfigured;
@@ -48,6 +73,16 @@ class PushService {
   static Future<void> start(JournalApi api) async {
     if (_failed || !isConfigured) return;
     _api = api;
+
+    // Registered before anything can fail, and before the app is ever
+    // backgrounded: Android hands a data-only message to this handler only if a
+    // handler existed when the message arrived. It does not depend on the
+    // notification permission either — a trader who declined banners still gets
+    // the cover.
+    if (!_listening) {
+      FirebaseMessaging.onBackgroundMessage(mt5CoverBackgroundHandler);
+      _listening = true;
+    }
 
     try {
       final messaging = await (_setup ??= _initialise());

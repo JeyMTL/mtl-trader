@@ -2,6 +2,16 @@ import { getAdminClient } from './server-auth'
 import { logEvent } from './log'
 import { sendPushToUser } from './push'
 import { propStatusLevel, type PropStatus } from './prop-rules'
+import { loadDayTrades } from './day-trades'
+import {
+  computeDayLock,
+  computeDayState,
+  effectiveLockMode,
+  normalizeDailyStop,
+  normalizeLockMode,
+} from './daily-stop'
+import { zonedDayBounds } from './timezone'
+import type { AccountState } from './subscription'
 import {
   formatCountdown,
   normalizePlaybook,
@@ -25,7 +35,12 @@ import {
  * safety net for trades entered by hand.
  */
 
-export type PushKind = 'trial_ending' | 'prop_breach' | 'session_soon'
+export type PushKind =
+  | 'trial_ending'
+  | 'prop_breach'
+  | 'session_soon'
+  | 'daily_stop'
+  | 'daily_stop_release'
 
 /** How far ahead a trial ending counts as news. */
 const TRIAL_NOTICE_HOURS = 24
@@ -80,7 +95,12 @@ async function pushOnce(
   userId: string,
   kind: PushKind,
   eventKey: string,
-  notification: { title: string; body: string; data?: Record<string, string> }
+  notification: {
+    title?: string
+    body?: string
+    data?: Record<string, string>
+    silent?: boolean
+  }
 ): Promise<boolean> {
   if ((await claim(userId, kind, eventKey)) !== 'claimed') return false
 
@@ -218,6 +238,119 @@ export async function notifyPropBreach(userId: string, now: Date = new Date()): 
     title: copy.title,
     body: copy.body(status),
     data: { kind: 'prop_breach', status: status.status },
+  })
+}
+
+/**
+ * Tells a phone that does not have the journal running to cover MetaTrader.
+ *
+ * The soft lock's phone-side enforcement is the accessibility service, and it
+ * reads its answer from a value the app writes. With the journal killed nothing
+ * writes it, so a day that ended while the trader sat in MetaTrader was covered
+ * only once they opened the journal again — the exact moment the lock exists to
+ * prevent. This sends that answer instead: a data-only push, because Android
+ * shows a message that carries a notification itself and runs no app code for
+ * it, so a banner would lose the message that matters.
+ *
+ * Only the soft lock: a hard lock is the journal wall, which cannot cover an app
+ * that is not running. Once per trading day, because the stop stays true until
+ * the day rolls over.
+ */
+export async function notifyDailyStop(userId: string, now: Date = new Date()): Promise<boolean> {
+  const admin = getAdminClient()
+  const [playbookResult, profileResult] = await Promise.all([
+    admin
+      .from('playbooks')
+      .select('daily_loss_limit, max_trades_per_day, lock_mode')
+      .eq('user_id', userId)
+      .maybeSingle(),
+    admin
+      .from('users')
+      .select(
+        'timezone, subscription_tier, subscription_status, trial_ends_at, current_period_end, max_trades'
+      )
+      .eq('id', userId)
+      .maybeSingle(),
+  ])
+
+  if (playbookResult.error || profileResult.error) {
+    logEvent('warn', 'push_events.daily_stop_rules', {
+      userId,
+      error: (playbookResult.error ?? profileResult.error)?.message,
+    })
+    return false
+  }
+
+  // The same answer `/api/day-state` gives the app, so the phone cannot be
+  // covering MetaTrader for a stop the app would say had never been reached.
+  const mode = effectiveLockMode(
+    normalizeLockMode(playbookResult.data?.lock_mode),
+    (profileResult.data ?? {}) as AccountState,
+    now
+  )
+  if (mode !== 'soft') return false
+
+  const rules = normalizeDailyStop({
+    limit: playbookResult.data?.daily_loss_limit,
+    maxTrades: playbookResult.data?.max_trades_per_day,
+    timeZone: profileResult.data?.timezone,
+  })
+  if (!rules.limit && !rules.maxTrades) return false
+
+  const bounds = zonedDayBounds(now, rules.timeZone)
+  let trades
+  let dayResult
+  try {
+    ;[trades, dayResult] = await Promise.all([
+      loadDayTrades(userId, bounds, 'pnl, close_time'),
+      admin
+        .from('trading_days')
+        .select('override_at')
+        .eq('user_id', userId)
+        .eq('day_key', bounds.key)
+        .maybeSingle(),
+    ])
+  } catch (error: unknown) {
+    logEvent('warn', 'push_events.daily_stop_trades', { userId, error })
+    return false
+  }
+  if (dayResult.error) return false
+
+  const state = computeDayState({ rules, trades, now })
+  const { active } = computeDayLock({
+    rules,
+    mode,
+    state,
+    trades,
+    overrideAt: dayResult.data?.override_at
+      ? new Date(dayResult.data.override_at as string)
+      : null,
+    now,
+  })
+  if (!active) return false
+
+  return pushOnce(userId, 'daily_stop', state.dayKey, {
+    silent: true,
+    data: {
+      kind: 'mt5_lock',
+      active: '1',
+      until: state.dayEnd,
+      day: state.dayKey,
+    },
+  })
+}
+
+/**
+ * Lifts the cover on a phone whose journal is not running.
+ *
+ * The mirror of `notifyDailyStop`: a stop lifted in the app or on the web has to
+ * uncover MetaTrader on a phone that was told to cover it, and `silent` for the
+ * same reason — there is no banner to show, only an instruction to carry out.
+ */
+export async function notifyFreezerRelease(userId: string, dayKey: string): Promise<boolean> {
+  return pushOnce(userId, 'daily_stop_release', dayKey, {
+    silent: true,
+    data: { kind: 'mt5_lock', active: '0', until: '', day: dayKey },
   })
 }
 

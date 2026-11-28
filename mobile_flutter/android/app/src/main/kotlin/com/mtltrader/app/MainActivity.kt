@@ -16,25 +16,12 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mtl/freezer")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    // Only a nudge: the lock itself is written by the app to
+                    // `shared_preferences`, which is where the service reads it,
+                    // and whose listener already reacts. Keeping the call costs
+                    // one round trip and covers a service that was connected
+                    // after the write.
                     "sync" -> {
-                        val active = call.argument<Boolean>("active") ?: false
-                        // Flutter sends small ints (including the 0 used when the
-                        // lock is switched off) as Int32, not Long. Casting
-                        // blindly made every "off" sync throw, leaving the last
-                        // active flag in place.
-                        val until = when (val raw = call.argument<Any>("until")) {
-                            is Long -> raw
-                            is Int -> raw.toLong()
-                            is Number -> raw.toLong()
-                            else -> 0L
-                        }
-                        val message = call.argument<String>("message") ?: ""
-                        getSharedPreferences(Mt5FreezeService.PREFS, MODE_PRIVATE)
-                            .edit()
-                            .putBoolean("active", active)
-                            .putLong("until", until)
-                            .putString("message", message)
-                            .apply()
                         Mt5FreezeService.instance?.refresh()
                         result.success(true)
                     }
@@ -83,6 +70,21 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The journal is where the stop is lifted, so the cover must never sit
+        // over it. The service cannot see this on its own; see `journalVisible`.
+        Mt5FreezeService.journalVisible = true
+        Mt5FreezeService.instance?.refresh()
+    }
+
+    override fun onPause() {
+        // Not refreshed here: the trader may be on their way to any app, and the
+        // next window event is what decides whether the cover belongs.
+        Mt5FreezeService.journalVisible = false
+        super.onPause()
     }
 
     private fun isServiceEnabled(): Boolean {

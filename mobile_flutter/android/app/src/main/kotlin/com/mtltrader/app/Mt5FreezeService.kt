@@ -4,10 +4,13 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -36,10 +39,30 @@ class Mt5FreezeService : AccessibilityService() {
      */
     private var lastForeground: String? = null
 
+    /**
+     * Watches the lock the app writes, so a change made with no journal in front
+     * still reaches this service.
+     *
+     * The lock used to arrive as a method call on the app's activity channel,
+     * which only exists while the journal is running. A data-only push is handled
+     * in a background isolate, where that channel has no ladder to reach this
+     * service at all; it writes the preference instead, and this listener is what
+     * turns that write into a cover. Posted to the main thread because the
+     * listener fires on whichever thread made the write and adding a window must
+     * not happen there.
+     */
+    private val lockListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key.startsWith("$LOCK_PREFIX")) {
+                Handler(Looper.getMainLooper()).post { refresh() }
+            }
+        }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         instance = this
+        lockPrefs().registerOnSharedPreferenceChangeListener(lockListener)
         serviceInfo = serviceInfo?.apply {
             eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_WINDOWS_CHANGED
@@ -51,22 +74,29 @@ class Mt5FreezeService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
-        // Every package, this one included: a stop that engages while the
-        // journal is in front must not be covered by the cover meant for MT5.
-        lastForeground = pkg
+        val className = event.className?.toString() ?: ""
         // The overlay itself is owned by this package, so a plain package match
-        // would hide the cover the instant it was added. Only the journal's
-        // activity means the trader is really back in the app.
+        // would hide the cover the instant it was added. Whether the journal is
+        // really in front comes from its activity lifecycle, not from here.
         if (pkg == packageName) {
-            val className = event.className?.toString() ?: ""
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                className.contains("MainActivity")
-            ) {
-                hideOverlay()
-            }
+            if (journalVisible) hideOverlay()
             return
         }
-        if (pkg == MT5_PACKAGE && shouldFreeze()) showOverlay() else hideOverlay()
+        if (pkg == MT5_PACKAGE) {
+            // Any event from MetaTrader means MetaTrader is what the trader is
+            // looking at, and it is the only package with a verdict to carry
+            // out. `TYPE_WINDOW_STATE_CHANGED` is not delivered to this service
+            // on Android 17 — only `TYPE_WINDOWS_CHANGED` — so the event type
+            // cannot be the test here.
+            lastForeground = pkg
+            if (shouldFreeze()) showOverlay() else hideOverlay()
+            return
+        }
+        // Another app's window: only an activity window means it took the
+        // foreground. A keyboard or the shade opening over MetaTrader is a
+        // window change too, and must not count as leaving it.
+        if (className.contains("Activity")) lastForeground = pkg
+        hideOverlay()
     }
 
     override fun onInterrupt() {
@@ -75,6 +105,7 @@ class Mt5FreezeService : AccessibilityService() {
 
     override fun onDestroy() {
         hideOverlay()
+        lockPrefs().unregisterOnSharedPreferenceChangeListener(lockListener)
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -95,24 +126,41 @@ class Mt5FreezeService : AccessibilityService() {
      * calls arrive with every day-state read.
      */
     fun refresh() {
-        if (!shouldFreeze()) {
+        // The journal is where the stop is lifted, so it is never covered, even
+        // if MetaTrader was the last app in front.
+        if (journalVisible || !shouldFreeze()) {
             hideOverlay()
             return
         }
         if (lastForeground == MT5_PACKAGE) showOverlay()
     }
 
+    /**
+     * The store the Flutter app writes.
+     *
+     * `shared_preferences` keeps a boolean as a Boolean and a number as an
+     * Integer or a Long depending on its size, so the values are read through
+     * `all` and matched by type: a blind `getLong` threw on the 0 that means
+     * "off" and would have left the last lock in place.
+     */
+    private fun lockPrefs(): SharedPreferences =
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+
     private fun shouldFreeze(): Boolean {
-        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        if (!prefs.getBoolean("active", false)) return false
-        val until = prefs.getLong("until", 0L)
+        val values = lockPrefs().all
+        if (values[KEY_ACTIVE] as? Boolean != true) return false
+        val until = when (val raw = values[KEY_UNTIL]) {
+            is Long -> raw
+            is Int -> raw.toLong()
+            is String -> raw.toLongOrNull() ?: 0L
+            else -> 0L
+        }
         // An open-ended value is treated as active; the app rewrites it on the
         // next day-state read anyway, and a reset must never leave MT5 frozen.
         return until <= 0L || System.currentTimeMillis() < until
     }
 
-    private fun message(): String =
-        getSharedPreferences(PREFS, MODE_PRIVATE).getString("message", "") ?: ""
+    private fun message(): String = lockPrefs().all[KEY_MESSAGE] as? String ?: ""
 
     private fun showOverlay() {
         if (overlay != null) return
@@ -187,6 +235,7 @@ class Mt5FreezeService : AccessibilityService() {
         try {
             windowManager.addView(root, params)
             overlay = root
+            android.util.Log.d("Mt5Freeze", "cover shown")
         } catch (error: Exception) {
             // The window can be refused while the service is shutting down or
             // before "Display over other apps" is granted; the next window
@@ -244,7 +293,23 @@ class Mt5FreezeService : AccessibilityService() {
 
     companion object {
         const val MT5_PACKAGE = "net.metaquotes.metatrader5"
-        const val PREFS = "mt5_freezer"
+
+        /**
+         * Whether the journal's activity is in front, reported by `MainActivity`.
+         *
+         * The service cannot tell on its own: `TYPE_WINDOW_STATE_CHANGED` never
+         * reaches it on Android 17, and the journal's own windows are Flutter
+         * views with no activity name in the event.
+         */
+        @Volatile
+        var journalVisible = false
+
+        /** `shared_preferences` on Android; its keys carry a `flutter.` prefix. */
+        const val PREFS = "FlutterSharedPreferences"
+        private const val LOCK_PREFIX = "flutter.mt5.freeze"
+        const val KEY_ACTIVE = "${LOCK_PREFIX}.active"
+        const val KEY_UNTIL = "${LOCK_PREFIX}.until"
+        const val KEY_MESSAGE = "${LOCK_PREFIX}.message"
 
         @Volatile
         var instance: Mt5FreezeService? = null
