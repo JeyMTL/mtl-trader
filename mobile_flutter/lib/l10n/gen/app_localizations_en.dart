@@ -691,7 +691,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountSignOutBody =>
-      'Your journal stays on the server. Sign back in any time.';
+      'Your journal stays in your account. Sign back in any time.';
 
   @override
   String get signOut => 'Sign out';
@@ -799,11 +799,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountPrivateMediaBody =>
-      'Journal photos and voice notes live in a private bucket. Each file is signed for one hour and only your account can request it.';
+      'Journal photos and voice notes are stored privately. Each file link is valid for one hour, and only your account can open it.';
 
   @override
   String get accountFooter =>
-      'MTL Ledger · flat mobile journal\nTrades, notes and media stay on your Supabase project.';
+      'MTL Ledger · your trading journal\nYour trades, notes and media stay private to your account.';
 
   @override
   String get accountRules => 'Rules & playbook';
@@ -1678,7 +1678,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String symbolFooter(int count) {
-    return '$count instruments · every chart is a live OANDA CFD quote';
+    return '$count instruments · live market prices from TradingView';
   }
 
   @override
@@ -1695,7 +1695,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String confirmBody(String email) {
-    return 'The journal opens once $email is confirmed. Open the link Supabase emailed you, then return here.';
+    return 'The journal opens once $email is confirmed. Open the link we emailed you, then return here.';
   }
 
   @override
@@ -2274,7 +2274,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importNetNote =>
-      'P&L is stored net: MT5 profit plus commission and swap. Excel .xlsx and .xls exports work too — .xls up to 4 MB is read on our server, so larger ones should be saved as .xlsx or CSV.';
+      'P&L is stored net: MT5 profit plus commission and swap. Excel .xlsx and .xls exports work too — .xls up to 4 MB is accepted, so larger ones should be saved as .xlsx or CSV.';
 
   @override
   String get syncTitle => 'MT5 Sync';
@@ -2680,7 +2680,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cbIntro =>
-      'Write the setup in your own words. The server turns it into a rule set, shows you the rules in plain English, and only then can you run them over your bar data.';
+      'Write the setup in your own words. It becomes a rule set you can read in plain English, and only then can you run it over your bar data.';
 
   @override
   String get cbGalleryFailed =>

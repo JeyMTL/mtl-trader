@@ -1184,7 +1184,7 @@ abstract class AppLocalizations {
   /// No description provided for @accountSignOutBody.
   ///
   /// In en, this message translates to:
-  /// **'Your journal stays on the server. Sign back in any time.'**
+  /// **'Your journal stays in your account. Sign back in any time.'**
   String get accountSignOutBody;
 
   /// No description provided for @signOut.
@@ -1394,13 +1394,13 @@ abstract class AppLocalizations {
   /// No description provided for @accountPrivateMediaBody.
   ///
   /// In en, this message translates to:
-  /// **'Journal photos and voice notes live in a private bucket. Each file is signed for one hour and only your account can request it.'**
+  /// **'Journal photos and voice notes are stored privately. Each file link is valid for one hour, and only your account can open it.'**
   String get accountPrivateMediaBody;
 
   /// No description provided for @accountFooter.
   ///
   /// In en, this message translates to:
-  /// **'MTL Ledger · flat mobile journal\nTrades, notes and media stay on your Supabase project.'**
+  /// **'MTL Ledger · your trading journal\nYour trades, notes and media stay private to your account.'**
   String get accountFooter;
 
   /// No description provided for @accountRules.
@@ -2882,7 +2882,7 @@ abstract class AppLocalizations {
   /// No description provided for @symbolFooter.
   ///
   /// In en, this message translates to:
-  /// **'{count} instruments · every chart is a live OANDA CFD quote'**
+  /// **'{count} instruments · live market prices from TradingView'**
   String symbolFooter(int count);
 
   /// No description provided for @timeFrameTitle.
@@ -2912,7 +2912,7 @@ abstract class AppLocalizations {
   /// No description provided for @confirmBody.
   ///
   /// In en, this message translates to:
-  /// **'The journal opens once {email} is confirmed. Open the link Supabase emailed you, then return here.'**
+  /// **'The journal opens once {email} is confirmed. Open the link we emailed you, then return here.'**
   String confirmBody(String email);
 
   /// No description provided for @confirmChecked.
@@ -3782,7 +3782,7 @@ abstract class AppLocalizations {
   /// No description provided for @importNetNote.
   ///
   /// In en, this message translates to:
-  /// **'P&L is stored net: MT5 profit plus commission and swap. Excel .xlsx and .xls exports work too — .xls up to 4 MB is read on our server, so larger ones should be saved as .xlsx or CSV.'**
+  /// **'P&L is stored net: MT5 profit plus commission and swap. Excel .xlsx and .xls exports work too — .xls up to 4 MB is accepted, so larger ones should be saved as .xlsx or CSV.'**
   String get importNetNote;
 
   /// No description provided for @syncTitle.
@@ -4454,7 +4454,7 @@ abstract class AppLocalizations {
   /// No description provided for @cbIntro.
   ///
   /// In en, this message translates to:
-  /// **'Write the setup in your own words. The server turns it into a rule set, shows you the rules in plain English, and only then can you run them over your bar data.'**
+  /// **'Write the setup in your own words. It becomes a rule set you can read in plain English, and only then can you run it over your bar data.'**
   String get cbIntro;
 
   /// No description provided for @cbGalleryFailed.
