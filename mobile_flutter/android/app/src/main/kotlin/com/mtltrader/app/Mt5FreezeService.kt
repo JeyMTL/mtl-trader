@@ -29,6 +29,13 @@ class Mt5FreezeService : AccessibilityService() {
     private var overlay: View? = null
     private lateinit var windowManager: WindowManager
 
+    /**
+     * The package in the last window event, which is the only thing this service
+     * looks at. Kept so a lock that engages while MT5 is already open can be
+     * covered at once instead of waiting for a window it will never get.
+     */
+    private var lastForeground: String? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -44,6 +51,9 @@ class Mt5FreezeService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
+        // Every package, this one included: a stop that engages while the
+        // journal is in front must not be covered by the cover meant for MT5.
+        lastForeground = pkg
         // The overlay itself is owned by this package, so a plain package match
         // would hide the cover the instant it was added. Only the journal's
         // activity means the trader is really back in the app.
@@ -69,9 +79,27 @@ class Mt5FreezeService : AccessibilityService() {
         super.onDestroy()
     }
 
-    /** Called by the app when the lock is lifted, so the cover goes at once. */
+    /**
+     * Called by the app on every day-state read: the lock went on, or went off.
+     *
+     * Lifting the cover has to be immediate. Putting it up has to be too, and
+     * that was the half missing: the cover was only ever added from a window
+     * event, so a stop that engaged while the trader sat in MT5 produced no
+     * event and no cover until the next tab or app switch. The trade was already
+     * journaled, the server already said the day was over, and MT5 still looked
+     * live — which reads as a freezer that is broken, not one that is late.
+     *
+     * `lastForeground` is a package name from an event the service already
+     * received; no screen content is read, which is what the Play declaration
+     * promises. A refusal to add the window retries on the next call, and these
+     * calls arrive with every day-state read.
+     */
     fun refresh() {
-        if (!shouldFreeze()) hideOverlay()
+        if (!shouldFreeze()) {
+            hideOverlay()
+            return
+        }
+        if (lastForeground == MT5_PACKAGE) showOverlay()
     }
 
     private fun shouldFreeze(): Boolean {
