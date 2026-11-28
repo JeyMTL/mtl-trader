@@ -118,24 +118,30 @@ class _SyncScreenState extends State<SyncScreen> with WidgetsBindingObserver {
   }
 
   /// While a session is being established, refresh so the customer sees it go
-  /// live without pulling to refresh. Stops once it settles — and after two
-  /// minutes, because a row that never leaves `pending` is a stuck session, not
-  /// a slow one, and polling forever hides the problem instead of naming it.
-  /// This mirrors the two-minute cutoff on the web connect card.
+  /// live without pulling to refresh.
+  ///
+  /// After two minutes the screen says the session is stalled, because a row
+  /// that never leaves `pending` is a stuck job rather than a slow one. It stops
+  /// *fast* polling but not polling: a first sync reads a year of history, and
+  /// that legitimately outlives the window. Giving up entirely left the phone on
+  /// a stalled card for an account that had already come up, and nothing but a
+  /// pull-to-refresh would ever say otherwise.
+  static const Duration _pollEvery = Duration(seconds: 6);
+  static const Duration _slowPollEvery = Duration(seconds: 30);
+  static const Duration _stallAfter = Duration(minutes: 2);
+
   void _schedulePoll() {
     _poll?.cancel();
+    if (!mounted) return;
     if (_status != 'pending' && _status != 'connecting') {
       _pendingSince = null;
       if (_stalled) setState(() => _stalled = false);
       return;
     }
     _pendingSince ??= DateTime.now();
-    if (DateTime.now().difference(_pendingSince!) >
-        const Duration(minutes: 2)) {
-      if (!_stalled) setState(() => _stalled = true);
-      return;
-    }
-    _poll = Timer(const Duration(seconds: 6), _load);
+    final stalled = DateTime.now().difference(_pendingSince!) > _stallAfter;
+    if (stalled != _stalled) setState(() => _stalled = stalled);
+    _poll = Timer(stalled ? _slowPollEvery : _pollEvery, _load);
   }
 
   Future<void> _submit() async {

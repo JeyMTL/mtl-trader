@@ -429,13 +429,23 @@ def claim():
     params = {
         "select": (
             "user_id,broker_name,server,account_login,"
-            "credential_cipher,status,last_sync_at"
+            "credential_cipher,status,last_sync_at,last_attempt_at"
         ),
         # Both conditions in one nested `and`: PostgREST keeps only the last
         # parameter of a given name, so `or` and the password guard cannot be
         # sent as two separate keys.
         "and": f"({due},{not_rejected_password})",
         "credential_cipher": "neq.",
+        # `limit` cuts an *unordered* page, so without this the rows that come
+        # back are whichever ones the table happens to return first, and a
+        # brand-new `pending` row — inserted last — can sit outside the window
+        # while stale `connected` accounts fill it. That is a request nobody ever
+        # picks up: no terminal opens, and the app waits on "Connecting…"
+        # forever. Never-synced work comes first (`/api/broker/connection` clears
+        # `last_sync_at` on every connect, so a new login is always null here),
+        # then the least recently synced, which is the rotation the capacity cap
+        # assumes. `created_at` breaks ties so the page is stable between cycles.
+        "order": "last_sync_at.asc.nullsfirst,created_at.asc",
         # Enough rows to fill a cycle after the split, so two hosts do not
         # starve each other by each reading ten rows the other one owns. A fleet
         # needs one row per slot or the extra terminals would never be filled.
@@ -453,11 +463,7 @@ def claim():
     return owned_by_this_host(prioritize_connections(response.json()))
 
 
-def mark(user_id, status, error=None, synced_at=None):
-    # Syncing again is the only proof the plan is back, so it also re-arms the
-    # "paused" notice for the next time the subscription does lapse.
-    if status == "connected":
-        forget_lapse(user_id)
+def mark(user_id, status, error=None, synced_at=None, attempt_at=None):
     body = {"status": status, "updated_at": datetime.now(timezone.utc).isoformat()}
     if error is not None:
         # A provider message is useful to the customer; a stack trace is not.
@@ -470,12 +476,31 @@ def mark(user_id, status, error=None, synced_at=None):
     # failure, which used to land on top of that and leave a row saying
     # "Connection failed" for an account whose password no longer exists, and
     # whose error pointed at the terminal rather than at the disconnect.
-    response = requests.patch(
-        f"{SUPABASE_URL}/rest/v1/broker_connections?user_id=eq.{user_id}&status=neq.disconnected",
-        headers={**REST_HEADERS, "Prefer": "return=minimal"},
-        data=json.dumps(body),
-        timeout=TIMEOUT,
-    )
+    try:
+        params = {
+            "user_id": f"eq.{user_id}",
+            "status": "neq.disconnected",
+            "credential_cipher": "neq.",
+            "select": "user_id",
+        }
+        if attempt_at is not None:
+            params["last_attempt_at"] = f"eq.{attempt_at}"
+        response = requests.patch(
+            f"{SUPABASE_URL}/rest/v1/broker_connections",
+            headers={**REST_HEADERS, "Prefer": "return=representation"},
+            params=params,
+            data=json.dumps(body),
+            timeout=TIMEOUT,
+        )
+    except requests.RequestException as error:
+        # Status is useful telemetry, but its endpoint is not the trade store.
+        # A temporary Supabase outage must not abort the supervisor cycle after
+        # an upload already succeeded or hide the original broker error.
+        print(
+            f"[warn] could not set {user_id[:8]}… to {status}: "
+            f"{str(error)[:160]}"
+        )
+        return False
     # A rejected write used to be invisible: the row stayed on `connecting` and
     # the app showed that forever, with nothing in the log to explain it.
     if response.status_code >= 300:
@@ -483,6 +508,20 @@ def mark(user_id, status, error=None, synced_at=None):
             f"[warn] could not set {user_id[:8]}… to {status} "
             f"({response.status_code}): {response.text[:160]}"
         )
+        return False
+    # PostgREST returns the rows actually matched. A newer connect attempt or a
+    # disconnect can make this update a successful no-op; stale work must not
+    # notify the trader or re-arm lapse notifications as if it changed state.
+    if attempt_at is not None:
+        try:
+            changed = response.json()
+        except (ValueError, AttributeError):
+            changed = None
+        if not changed:
+            return False
+    if status == "connected":
+        forget_lapse(user_id)
+    return True
 
 
 def symbol_digits(symbol):
@@ -794,7 +833,7 @@ def name_short_batch(user_id, chunk, response):
     return Stored(imported, unexplained)
 
 
-def push(user_id, trades):
+def push(user_id, trades, attempt_at=None):
     """Send a batch and return how many rows the journal actually took.
 
     Returning `len(trades)` made every caller report the size of the read as if
@@ -806,10 +845,13 @@ def push(user_id, trades):
     unexplained = 0
     for start in range(0, len(trades), CHUNK):
         chunk = trades[start:start + CHUNK]
+        body = {"userId": user_id, "trades": chunk}
+        if attempt_at is not None:
+            body["connectionAttemptAt"] = attempt_at
         response = requests.post(
             f"{APP_URL}/api/sync",
             headers={"Authorization": f"Bearer {SUPERVISOR_TOKEN}", "Content-Type": "application/json"},
-            data=json.dumps({"userId": user_id, "trades": chunk}),
+            data=json.dumps(body),
             timeout=TIMEOUT,
         )
         if response.status_code not in (200, 202):
@@ -820,15 +862,25 @@ def push(user_id, trades):
     return Stored(imported, unexplained)
 
 
+def push_for_row(row, trades):
+    """Attach the claimed credential-attempt guard to a hosted sync request."""
+    user_id = row["user_id"]
+    attempt_at = row.get("last_attempt_at")
+    if attempt_at is None:
+        return push(user_id, trades)
+    return push(user_id, trades, attempt_at)
+
+
 def settled(stored):
     """Whether the read cursor may move past this batch.
 
     Zero stored is fine when the ingest accounted for every row — a customer's
     deletion, or a row already present — because those will never land and
-    holding the cursor there only re-reads them forever. A rejected row is not
-    settled: it has to be read again, so the cursor stays where it is.
+    holding the cursor there only re-reads them forever. A partially accepted
+    batch is not settled either: even if some rows landed, every unexplained
+    row must be retried before moving the cursor.
     """
-    return bool(stored) or not getattr(stored, "unexplained", 0)
+    return not getattr(stored, "unexplained", 0)
 
 
 def notify(user_id, title, body):
@@ -2320,10 +2372,11 @@ def read_closed(row):
     else:
         trades = position_trades(since, offset)
 
-    stored = push(user_id, trades) if trades else 0
-    if start is not None and trades:
-        # Only a read that delivered trades counts. An empty read may just be a
-        # history still downloading, so it is repeated instead of spending a pass.
+    stored = push_for_row(row, trades) if trades else 0
+    if start is not None and trades and settled(stored):
+        # Only a fully settled read counts. An empty read may mean history is
+        # still downloading, and a partly rejected upload still has rows to
+        # deliver; either way the same backfill must be repeated next cycle.
         step_backfill(user_id)
     # The cursor is what stops a trade being read twice, and moving it over a
     # batch that did not land is how a close is lost for good: `/api/sync`
@@ -2332,17 +2385,23 @@ def read_closed(row):
     # present, or deleted by the customer — may move it. A rejected one is read
     # again from the same place.
     if trades and not settled(stored):
-        mark(user_id, "connected", error="")
+        marked = mark(
+            user_id,
+            "connected",
+            error="",
+            attempt_at=row.get("last_attempt_at"),
+        )
     else:
-        mark(
+        marked = mark(
             user_id,
             "connected",
             error="",
             synced_at=datetime.now(timezone.utc).isoformat(),
+            attempt_at=row.get("last_attempt_at"),
         )
     # Only a row that was not already live is news: a stale `connected` row is
     # refreshed every cycle and must not ring the phone each time.
-    if row.get("status") != "connected":
+    if row.get("status") != "connected" and marked is not False:
         announce_connected(row, stored)
     print(
         f"  {user_id[:8]}… {row['server']} -> {stored} new of {len(trades)} position(s)"
@@ -2353,7 +2412,21 @@ def read_closed(row):
 def sync_one(row, terminal=None):
     """Log in, read what changed, and hand the terminal back."""
     user_id = row["user_id"]
-    mark(user_id, "connecting")
+    claimed = mark(user_id, "connecting", attempt_at=row.get("last_attempt_at"))
+    # The customer can save new broker credentials between the claim and this
+    # login: a claim is a plain GET, and nothing holds the row. `mark` then
+    # matches no row and reports False, but the login below used to run anyway,
+    # with the *old* password and server, and `open_session` closes whatever
+    # terminal is already running in that folder. So the stale attempt spent the
+    # slot and killed the session the new account needed — the new login was
+    # picked up and then silently overwritten, which looks exactly like a request
+    # nobody claimed. Ask the database before opening anything.
+    if claimed is False and attempt_superseded(row):
+        print(
+            f"  {user_id[:8]}… a newer login replaced this attempt; "
+            "leaving the terminal to it"
+        )
+        return 0
     try:
         path = open_session(row, terminal)
         # A terminal that has logged in *is* connected, and the app's card follows
@@ -2361,7 +2434,7 @@ def sync_one(row, terminal=None):
         # "Connecting…" for the minutes a first year-long read takes, on an
         # account that was already live. The cursor is untouched — only
         # `read_closed` moves `last_sync_at`, and only when it delivered rows.
-        mark(user_id, "connected")
+        mark(user_id, "connected", attempt_at=row.get("last_attempt_at"))
         synced = read_closed(row)
         # The session is still open, so this is the moment the stop can be
         # enforced for an account that is about to have its terminal closed.
@@ -2392,7 +2465,7 @@ def single_connected():
             params={
                 "select": (
                     "user_id,broker_name,server,account_login,"
-                    "credential_cipher,status,last_sync_at"
+                    "credential_cipher,status,last_sync_at,last_attempt_at"
                 ),
                 "status": "eq.connected",
                 # A disconnected row has its credential wiped; holding the
@@ -2424,7 +2497,7 @@ def connection_state(user_id):
             f"{SUPABASE_URL}/rest/v1/broker_connections",
             headers=REST_HEADERS,
             params={
-                "select": "status,credential_cipher,last_sync_at",
+                "select": "status,credential_cipher,last_sync_at,last_attempt_at",
                 "user_id": f"eq.{user_id}",
                 "limit": "1",
             },
@@ -2438,7 +2511,26 @@ def connection_state(user_id):
     return rows[0] if rows else None
 
 
-def must_release(user_id, state, claimed):
+def connection_attempt_changed(row, state):
+    """Whether the database now holds a newer broker login than this session."""
+    return (
+        row.get("last_attempt_at") is not None
+        and state is not None
+        and state.get("last_attempt_at") != row.get("last_attempt_at")
+    )
+
+
+def attempt_superseded(row):
+    """Whether these claimed credentials have already been replaced.
+
+    Only asked when a status write matched nothing, so an unreadable connection
+    answers False and the sync goes ahead: status is telemetry, and a Supabase
+    blip must not stop a login that would have worked.
+    """
+    return connection_attempt_changed(row, connection_state(row["user_id"]))
+
+
+def must_release(user_id, state, claimed, attempt_at=None):
     """
     Whether the watch loop has to hand the terminal back.
 
@@ -2451,6 +2543,8 @@ def must_release(user_id, state, claimed):
     this same account is a new attempt that needs the terminal.
     """
     if state is None or state.get("status") != "connected":
+        return True
+    if attempt_at is not None and state.get("last_attempt_at") != attempt_at:
         return True
     return any(
         row["user_id"] != user_id or row.get("status") == "pending"
@@ -2469,9 +2563,11 @@ def reconcile(row):
     cursor comes from the database rather than the row this watch started with,
     or every catch-up would re-read the whole session.
     """
-    state = connection_state(row["user_id"]) or {}
+    state = connection_state(row["user_id"])
+    if connection_attempt_changed(row, state):
+        return 0
     fresh = {**row, "status": "connected"}
-    if state.get("last_sync_at"):
+    if state and state.get("last_sync_at"):
         fresh["last_sync_at"] = state["last_sync_at"]
     return read_closed(fresh)
 
@@ -2504,9 +2600,15 @@ def watch(row, terminal=None, contended=True, should_yield=None):
         # rest of the position closes.
         trades = position_trades(since, offset)
         if trades:
-            stored = push(user_id, trades)
+            stored = push_for_row(row, trades)
             if settled(stored):
-                mark(user_id, "connected", error="", synced_at=now.isoformat())
+                mark(
+                    user_id,
+                    "connected",
+                    error="",
+                    synced_at=now.isoformat(),
+                    attempt_at=row.get("last_attempt_at"),
+                )
             print(
                 f"  {user_id[:8]}… {row['server']} -> {stored} new of "
                 f"{len(trades)} position(s)"
@@ -2550,9 +2652,15 @@ def watch(row, terminal=None, contended=True, should_yield=None):
 
             if fresh:
                 fresh.sort(key=lambda item: item["close_time"])
-                stored = push(user_id, fresh)
+                stored = push_for_row(row, fresh)
                 if settled(stored):
-                    mark(user_id, "connected", error="", synced_at=tick.isoformat())
+                    mark(
+                        user_id,
+                        "connected",
+                        error="",
+                        synced_at=tick.isoformat(),
+                        attempt_at=row.get("last_attempt_at"),
+                    )
                 for trade in fresh:
                     print(
                         f"  {user_id[:8]}… closed {trade['symbol']} "
@@ -2595,10 +2703,19 @@ def watch(row, terminal=None, contended=True, should_yield=None):
                         claimed = claim()
                     except requests.RequestException:
                         claimed = []
-                    release = must_release(user_id, state, claimed)
+                    release = must_release(
+                        user_id,
+                        state,
+                        claimed,
+                        row.get("last_attempt_at"),
+                    )
                     reason = " or work is waiting"
                 else:
-                    release = state is None or state.get("status") != "connected"
+                    release = (
+                        state is None
+                        or state.get("status") != "connected"
+                        or connection_attempt_changed(row, state)
+                    )
                     reason = ""
                 if release:
                     current_status = (state or {}).get("status")
@@ -2674,9 +2791,16 @@ def report_failure(row, error):
     user_id = row["user_id"]
     print(f"  {user_id[:8]}… failed: {error}")
     try:
-        mark(user_id, "failed", error=error)
+        marked = mark(
+            user_id,
+            "failed",
+            error=error,
+            attempt_at=row.get("last_attempt_at"),
+        )
     except Exception:  # noqa: BLE001 - the log above already carries the cause
-        pass
+        marked = None
+    if marked is False:
+        return
     # One notification per breakdown, not one every cycle: a row that is already
     # `failed` is being retried, not news.
     if row.get("status") == "failed":

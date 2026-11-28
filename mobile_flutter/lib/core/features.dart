@@ -1,18 +1,18 @@
 /// Features that are built but not on sale yet.
 ///
 /// MT5 sync on the phone is the hosted path: the app hands over the investor
-/// password and a supervisor connects from our host. That supervisor is not
-/// running yet, so the screen is hidden until it is — a connection made today
-/// would queue as `pending` forever. Desktop customers use the EA in their own
-/// terminal instead, on the website.
+/// password and a supervisor logs in from our side. It is on because the
+/// supervisor was verified end to end (login, a year of history, ingest), and
+/// because it is the only sync a phone can use — desktop customers have the EA in
+/// their own terminal instead, on the website.
 ///
-/// Mirrors `MT5_HOSTED_SYNC_ENABLED` in `src/lib/features.ts` so the app and the
-/// web dashboard show the same thing on the same day.
+/// What is still missing is a host that runs it around the clock: until one is
+/// funded, a connection is claimed only while the supervisor runs somewhere of
+/// ours, and otherwise waits as `pending`. The connect screen says that itself
+/// after two minutes instead of hanging silently, so the flag can stay on.
 ///
-/// On since the supervisor was verified end to end (login, year of history,
-/// ingest). No host runs it 24/7 yet, so a connection made today can still sit on
-/// "Connecting…" — the screen says so itself after two minutes and tells the
-/// trader to start the host or disconnect, rather than hanging silently.
+/// Mirrors `MT5_HOSTED_SYNC_ENABLED` in `src/lib/features.ts`: both surfaces of
+/// one feature, changed on the same day.
 const bool kMt5SyncEnabled = true;
 
 /// The candle chart, off while there is no licensed feed behind it.

@@ -14,13 +14,23 @@
 export const MT5_SYNC_ENABLED = true
 
 /**
- * Hosted sync needs a supervisor to claim the connection. Off until that
- * supervisor runs on a funded host: right now it only runs on one desktop, so a
- * connection made from a phone would queue as `pending` and never be claimed.
- * The desktop EA path is independent and stays on. See
- * `docs/PLAY_LAUNCH_STATUS.md`.
+ * Hosted sync — the connect card a customer fills in with their broker, server,
+ * account number and investor password, so a supervisor can log in from our side
+ * and stream the history. This is the only sync the phone can use, and the app
+ * ships with it on (`kMt5SyncEnabled` in
+ * `mobile_flutter/lib/core/features.dart`), so the web offers the same card:
+ * two surfaces of one feature must not disagree about whether it exists.
+ *
+ * It still needs a supervisor running to claim a connection. Until that host is
+ * funded, a connection made today is only claimed while
+ * `supervisor/mt5_supervisor.py` runs on a machine of ours, and otherwise queues
+ * as `pending` — which the connect card says out loud instead of hanging. The
+ * desktop EA path is independent and does not need any of this. See
+ * `docs/MT5_SYNC_FOLLOWUPS.md` §3.
+ *
+ * Keep this equal to `kMt5SyncEnabled`, and change both on the same day.
  */
-export const MT5_HOSTED_SYNC_ENABLED = false
+export const MT5_HOSTED_SYNC_ENABLED = true
 
 /**
  * Charting, off while there is no licensed feed behind it.

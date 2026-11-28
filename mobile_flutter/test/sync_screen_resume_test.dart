@@ -69,7 +69,7 @@ void main() {
     await tester.pumpWidget(_harness(SyncScreen(api: api)));
     await tester.pump();
 
-    // Let the two-minute cutoff fire, which stops the poll.
+    // Let the two-minute cutoff fire, which stops the fast poll.
     await tester.pump(const Duration(minutes: 2, seconds: 1));
     final afterStall = api.connectionCalls;
 
@@ -83,6 +83,30 @@ void main() {
     // And it is polling again, not just one extra read: six seconds later.
     await tester.pump(const Duration(seconds: 6));
     expect(api.connectionCalls, afterStall + 2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('a first sync that outlives the cutoff is still noticed',
+      (tester) async {
+    // A year of history takes longer than two minutes to read. The screen says
+    // the session is stalled at that point — that part is right — but it used to
+    // stop asking, so the account came up and the phone still showed the stalled
+    // card until the customer pulled to refresh.
+    final api = _CountingApi('connecting');
+    await tester.pumpWidget(_harness(SyncScreen(api: api)));
+    await tester.pump();
+
+    await tester.pump(const Duration(minutes: 2, seconds: 1));
+    final afterStall = api.connectionCalls;
+
+    api.status = 'connected';
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(api.connectionCalls, greaterThan(afterStall));
+    expect(find.text('CONNECTED'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

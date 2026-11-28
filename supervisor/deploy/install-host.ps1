@@ -86,6 +86,16 @@ if (Test-Path -LiteralPath $EnvPath) {
 }
 if (-not $values['SUPABASE_URL']) { $values['SUPABASE_URL'] = 'https://oknrivipgpptsebeyvsq.supabase.co' }
 if (-not $values['APP_URL']) { $values['APP_URL'] = 'https://mtlledger.com' }
+# The claim reads Supabase directly, but every trade push and every lock check
+# goes to APP_URL. A host left pointing at `http://127.0.0.1:3000` therefore
+# claims accounts, opens their terminals, and then throws every trade away as a
+# connection refused for as long as the dev server is not running on the host —
+# which, on a box that exists to run for weeks, is always. That is a copied .env
+# from a development machine, not a choice, so replace it and say so.
+if ($values['APP_URL'] -match '^(https?://)?(localhost|127\.|0\.0\.0\.0|\[::1\])') {
+    Write-Host ("  APP_URL was {0} - a local server does not exist on this host; using https://mtlledger.com" -f $values['APP_URL']) -ForegroundColor Yellow
+    $values['APP_URL'] = 'https://mtlledger.com'
+}
 
 # Two of the three are cheap to rotate and worth rotating after they appear in a
 # log. The Supabase service key is behind its own switch because replacing it
@@ -197,7 +207,21 @@ Say 'rebuilding the host (the .env above is staged and restored byte-for-byte)'
     -DeepHistoryDays $DeepHistoryDays -Yes
 if ($LASTEXITCODE -ne 0) { throw "reset-host.ps1 failed with exit code $LASTEXITCODE." }
 
-# --- 5. Start it --------------------------------------------------------------
+# --- 5. Keep it awake ---------------------------------------------------------
+
+# A host that sleeps stops claiming, and the phone sits on "Connecting…" with no
+# error anywhere to explain it. Windows Server ignores this; a desktop used as
+# the interim host does not. AC only - a laptop running on battery is the
+# owner's call, not the installer's.
+$powerSettings = @('standby-timeout-ac', 'hibernate-timeout-ac', 'disk-timeout-ac')
+foreach ($setting in $powerSettings) { powercfg /change $setting 0 2>$null | Out-Null }
+if ($LASTEXITCODE -eq 0) {
+    Say 'power: standby, hibernate and disk sleep disabled while on AC'
+} else {
+    Write-Host '[warn] could not change the power settings; check that this host cannot sleep' -ForegroundColor Yellow
+}
+
+# --- 6. Start it --------------------------------------------------------------
 
 Start-ScheduledTask -TaskName 'MTL Ledger Sync Supervisor' -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 15

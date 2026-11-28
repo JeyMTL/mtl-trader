@@ -121,9 +121,18 @@ phone sync only works while your own PC is on.
         stall the terminal;
       - log into MT5 once by hand, then close it, so the terminal has a saved
         account for the first cold start.
-- [ ] **Then flip `MT5_HOSTED_SYNC_ENABLED` to `true`** in
-      `src/lib/features.ts` so the web offers the same phone connect the app
-      now shows.
+- [x] **`MT5_HOSTED_SYNC_ENABLED` now matches the app.** It is `true` in
+      `src/lib/features.ts` and `kMt5SyncEnabled` is `true` in
+      `mobile_flutter/lib/core/features.dart`, so the web shows the same connect
+      card the phone does. The card is what says a connection waits until a host
+      claims it; the flag is no longer the thing holding the feature back.
+- [ ] **Give the host a production `APP_URL`.** `install-host.ps1` now replaces
+      a loopback value on its own, because a host that copied `.env` from a
+      development machine claims accounts, opens their terminals, and then fails
+      every push as a connection refused. Check the line it prints.
+- [ ] **Keep the host awake.** `install-host.ps1` disables standby, hibernate
+      and disk sleep on AC; a desktop that sleeps stops claiming with nothing in
+      any log to show why.
 
 ## 4. Data repair
 

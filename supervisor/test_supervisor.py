@@ -962,6 +962,15 @@ class BackfillTests(unittest.TestCase):
         self.assertEqual(state["left"], sup.BACKFILL_PASSES - 1)
         self.assertEqual(len(self.pushed[-1]), 1)
 
+    def test_a_partially_rejected_backfill_keeps_its_retry_pass(self):
+        sup.mt5 = self.terminal({7: self.position(200)})
+        sup.push = lambda user_id, trades: sup.Stored(len(trades) - 1, 1)
+
+        self.first_sync()
+
+        state = json.loads(sup.backfill_path("u1").read_text(encoding="utf-8"))
+        self.assertEqual(state["left"], sup.BACKFILL_PASSES)
+
     def test_a_fresh_cursor_does_not_skip_the_pending_backfill(self):
         sup.mt5 = self.terminal({7: self.position(200)})
         self.first_sync()
@@ -1715,10 +1724,99 @@ class ConnectedBeforeReadTests(unittest.TestCase):
                 "broker_name": "Exness",
                 "server": "Exness-MT5Trial10",
                 "account_login": 486046720,
+                "last_attempt_at": "2026-11-28T12:00:00+00:00",
             }
         )
 
         self.assertEqual(self.calls, ["connecting", "login", "connected", "read"])
+
+    def test_status_transitions_remain_bound_to_the_claimed_attempt(self):
+        attempts = []
+        sup.mark = lambda user_id, status, **kwargs: attempts.append(
+            (status, kwargs.get("attempt_at"))
+        )
+        attempt_at = "2026-11-28T12:00:00+00:00"
+
+        sup.sync_one(
+            {
+                "user_id": "u1",
+                "broker_name": "Exness",
+                "server": "Exness-MT5Trial10",
+                "account_login": 486046720,
+                "last_attempt_at": attempt_at,
+            }
+        )
+
+        self.assertEqual(attempts, [("connecting", attempt_at), ("connected", attempt_at)])
+
+
+class SupersededAttemptTests(unittest.TestCase):
+    """A re-saved login must not be undone by the attempt it replaced."""
+
+    def setUp(self):
+        self.calls = []
+        saved = {
+            name: getattr(sup, name)
+            for name in (
+                "open_session",
+                "read_closed",
+                "mark",
+                "connection_state",
+                "mt5",
+            )
+        }
+        self.addCleanup(self._restore)
+        self.saved = saved
+        sup.open_session = lambda row, terminal=None: self.calls.append("login") or ""
+        sup.read_closed = lambda row: self.calls.append("read") or 0
+        sup.mt5 = types.SimpleNamespace(shutdown=lambda: None)
+        # The status write matched no row: the attempt it names is gone.
+        sup.mark = lambda user_id, status, **kwargs: False
+
+    def _restore(self):
+        for name, value in self.saved.items():
+            setattr(sup, name, value)
+
+    def row(self, attempt_at="2026-11-28T12:00:00+00:00"):
+        return {
+            "user_id": "u-new-broker",
+            "broker_name": "IC Markets",
+            "server": "ICMarketsSC-Live12",
+            "account_login": 12345678,
+            "status": "pending",
+            "last_attempt_at": attempt_at,
+        }
+
+    def test_a_replaced_attempt_does_not_open_a_terminal(self):
+        # `open_session` closes whatever terminal is already running in the
+        # folder, so the replaced attempt would shut down the very session the
+        # new credentials were queued for.
+        sup.connection_state = lambda user_id: {
+            "status": "pending",
+            "last_attempt_at": "2026-11-28T12:05:00+00:00",
+        }
+
+        sup.sync_one(self.row())
+
+        self.assertEqual(self.calls, [])
+
+    def test_an_unreadable_connection_still_syncs(self):
+        # Status is telemetry: an outage must not stop a login that works.
+        sup.connection_state = lambda user_id: None
+
+        sup.sync_one(self.row())
+
+        self.assertEqual(self.calls, ["login", "read"])
+
+    def test_a_failed_write_for_the_current_attempt_still_syncs(self):
+        sup.connection_state = lambda user_id: {
+            "status": "pending",
+            "last_attempt_at": "2026-11-28T12:00:00+00:00",
+        }
+
+        sup.sync_one(self.row())
+
+        self.assertEqual(self.calls, ["login", "read"])
 
 
 class FailureNoticeTests(unittest.TestCase):
@@ -2428,6 +2526,19 @@ class RejectedBatchNamingTests(unittest.TestCase):
             count = sup.push("u-12345678", chunk)
         return count, out.getvalue(), asked
 
+    def test_hosted_push_is_bound_to_the_claimed_connection_attempt(self):
+        attempt_at = "2026-11-28T13:00:00.000Z"
+        chunk = [self.trade(1, 12.5)]
+        sent = []
+        sup.requests.post = lambda *args, **kwargs: (
+            sent.append(json.loads(kwargs["data"]))
+            or self.response({"imported": 1, "skipped": 0, "invalid": 0, "suppressed": 0})
+        )
+
+        sup.push_for_row({"user_id": "u-12345678", "last_attempt_at": attempt_at}, chunk)
+
+        self.assertEqual(sent[0]["connectionAttemptAt"], attempt_at)
+
     def test_a_row_that_did_not_land_is_named_with_its_pnl(self):
         chunk = [self.trade(1, 12.5), self.trade(2, -42.1)]
 
@@ -2497,6 +2608,89 @@ class RejectedBatchNamingTests(unittest.TestCase):
         self.assertNotIn("is not in the journal", output)
 
 
+class MarkStatusWriteTests(unittest.TestCase):
+    """A status endpoint outage must not cancel or mask sync work."""
+
+    def setUp(self):
+        self.saved_patch = sup.requests.patch
+        self.saved_forget = sup.forget_lapse
+        self.addCleanup(setattr, sup.requests, "patch", self.saved_patch)
+        self.addCleanup(setattr, sup, "forget_lapse", self.saved_forget)
+        sup.forget_lapse = lambda user_id: None
+
+    def test_a_transport_failure_is_reported_without_raising(self):
+        sup.requests.patch = lambda *args, **kwargs: (_ for _ in ()).throw(
+            sup.requests.ConnectionError("offline")
+        )
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = sup.mark("u-12345678", "connected")
+
+        self.assertFalse(result)
+
+    def test_a_rejected_status_write_is_reported_as_failure(self):
+        sup.requests.patch = lambda *args, **kwargs: types.SimpleNamespace(
+            status_code=503, text="database unavailable"
+        )
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = sup.mark("u-12345678", "connected")
+
+        self.assertFalse(result)
+
+    def test_a_successful_status_write_returns_true(self):
+        calls = []
+        sup.requests.patch = lambda *args, **kwargs: (
+            calls.append((args, kwargs))
+            or types.SimpleNamespace(status_code=200, text="", json=lambda: [{"user_id": "u-12345678"}])
+        )
+
+        self.assertTrue(sup.mark("u-12345678", "connected"))
+        self.assertEqual(calls[0][0][0], f"{sup.SUPABASE_URL}/rest/v1/broker_connections")
+        self.assertEqual(
+            calls[0][1]["params"],
+            {
+                "user_id": "eq.u-12345678",
+                "status": "neq.disconnected",
+                "credential_cipher": "neq.",
+                "select": "user_id",
+            },
+        )
+
+    def test_an_attempt_timestamp_limits_the_status_write_to_that_attempt(self):
+        calls = []
+        sup.requests.patch = lambda *args, **kwargs: (
+            calls.append(kwargs)
+            or types.SimpleNamespace(
+                status_code=200,
+                text="[]",
+                json=lambda: [],
+            )
+        )
+        attempt_at = "2026-11-28T12:00:00+00:00"
+
+        self.assertFalse(sup.mark("u-12345678", "connected", attempt_at=attempt_at))
+
+        self.assertEqual(
+            calls[0]["params"]["last_attempt_at"], f"eq.{attempt_at}"
+        )
+
+    def test_a_status_write_matched_to_current_attempt_returns_true(self):
+        sup.requests.patch = lambda *args, **kwargs: types.SimpleNamespace(
+            status_code=200,
+            text='[{"user_id":"u-12345678"}]',
+            json=lambda: [{"user_id": "u-12345678"}],
+        )
+
+        self.assertTrue(
+            sup.mark(
+                "u-12345678",
+                "connected",
+                attempt_at="2026-11-28T12:00:00+00:00",
+            )
+        )
+
+
 class CursorStopsTests(unittest.TestCase):
     """A batch the journal did not take must not move the read cursor.
 
@@ -2526,7 +2720,7 @@ class CursorStopsTests(unittest.TestCase):
         sup.announce_connected = lambda *args, **kwargs: None
         self.marks = []
 
-        def mark(user_id, status, error=None, synced_at=None):
+        def mark(user_id, status, error=None, synced_at=None, **kwargs):
             self.marks.append({"status": status, "error": error, "synced_at": synced_at})
 
         sup.mark = mark
@@ -2545,6 +2739,14 @@ class CursorStopsTests(unittest.TestCase):
 
     def test_rows_the_ingest_rejected_leave_the_cursor_where_it_was(self):
         sup.push = lambda user_id, trades: sup.Stored(0, 1)
+
+        sup.read_closed(self.row())
+
+        self.assertEqual(self.marks[-1]["status"], "connected")
+        self.assertIsNone(self.marks[-1]["synced_at"])
+
+    def test_a_partially_accepted_batch_leaves_the_cursor_where_it_was(self):
+        sup.push = lambda user_id, trades: sup.Stored(1, 1)
 
         sup.read_closed(self.row())
 
@@ -2720,6 +2922,16 @@ class RejectedPasswordClaimTests(unittest.TestCase):
             self.asked.append(kwargs.get("params")),
             FakeResponse(200, []),
         )[1]
+
+    def test_the_claim_orders_never_synced_work_into_the_window(self):
+        # `limit` cuts a page the server is free to return in any order, and a
+        # new connection is the row it inserts last. Without an explicit order a
+        # pending row could sit outside the window behind stale `connected` ones:
+        # claimed by nobody, no terminal opened, "Connecting…" forever.
+        sup.claim()
+
+        order = self.asked[-1]["order"]
+        self.assertEqual(order, "last_sync_at.asc.nullsfirst,created_at.asc")
 
     def test_the_claim_skips_a_failed_row_whose_password_was_refused(self):
         self.assertEqual(sup.claim(), [])

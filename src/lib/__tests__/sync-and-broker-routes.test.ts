@@ -33,6 +33,7 @@ function chain(table: string) {
     select: (...args: unknown[]) => (calls.push({ method: 'select', args }), build),
     eq: (...args: unknown[]) => (calls.push({ method: 'eq', args }), build),
     in: (...args: unknown[]) => (calls.push({ method: 'in', args }), build),
+    is: (...args: unknown[]) => (calls.push({ method: 'is', args }), build),
     update: (...args: unknown[]) => (calls.push({ method: 'update', args }), build),
     upsert: (...args: unknown[]) => (calls.push({ method: 'upsert', args }), build),
     maybeSingle: async () => single(table, calls),
@@ -48,7 +49,20 @@ function single(table: string, calls: { method: string; args: unknown[] }[]) {
       ? { data: { id: 'u1', agent_token: state.agentToken, ...state.account }, error: null }
       : { data: null, error: null }
   }
-  if (table === 'broker_connections') return { data: state.connection, error: null }
+  if (table === 'broker_connections') {
+    const attemptFilter = calls.find(
+      (call) => call.method === 'eq' && call.args[0] === 'last_attempt_at'
+    )
+    const nullFilter = calls.find(
+      (call) => call.method === 'is' && call.args[0] === 'last_attempt_at'
+    )
+    const matchesAttempt = attemptFilter
+      ? state.connection?.last_attempt_at === attemptFilter.args[1]
+      : nullFilter
+        ? state.connection?.last_attempt_at == null
+        : true
+    return { data: state.connection && matchesAttempt ? state.connection : null, error: null }
+  }
   return { data: null, error: null }
 }
 
@@ -85,7 +99,26 @@ function awaited(table: string, calls: { method: string; args: unknown[] }[]) {
   if (update) {
     state.updates.push(update.args[0] as Row)
     if (table === 'broker_connections' && state.connection) {
-      state.connection = { ...state.connection, ...(update.args[0] as Row) }
+      const allowedStatuses = calls.find(
+        (call) => call.method === 'in' && call.args[0] === 'status'
+      )?.args[1] as string[] | undefined
+      const attemptFilter = calls.find(
+        (call) => call.method === 'eq' && call.args[0] === 'last_attempt_at'
+      )
+      const nullFilter = calls.find(
+        (call) => call.method === 'is' && call.args[0] === 'last_attempt_at'
+      )
+      const matchesAttempt = attemptFilter
+        ? state.connection.last_attempt_at === attemptFilter.args[1]
+        : nullFilter
+          ? state.connection.last_attempt_at == null
+          : true
+      if (
+        (!allowedStatuses || allowedStatuses.includes(String(state.connection.status))) &&
+        matchesAttempt
+      ) {
+        state.connection = { ...state.connection, ...(update.args[0] as Row) }
+      }
     }
     return { error: null }
   }
@@ -110,6 +143,7 @@ function awaited(table: string, calls: { method: string; args: unknown[] }[]) {
 vi.mock('@/lib/server-auth', () => ({
   getAdminClient: () => ({
     from: (table: string) => chain(table),
+    rpc: async () => ({ data: null, error: null }),
     auth: {
       admin: {
         getUserById: async () => ({
@@ -194,12 +228,60 @@ beforeEach(() => {
 })
 
 describe('sync ingest', () => {
+  it('rejects a hosted upload from a superseded connection attempt', async () => {
+    state.connection = {
+      status: 'connected',
+      last_attempt_at: '2026-11-28T13:00:00.000Z',
+      credential_cipher: 'sealed',
+    }
+
+    const res = await postSync({
+      trades: [closedTrade()],
+      connectionAttemptAt: '2026-11-28T12:00:00.000Z',
+    })
+
+    expect(res.status).toBe(409)
+    expect(state.upserted).toHaveLength(0)
+  })
+
+  it('accepts a hosted upload for the current connected attempt', async () => {
+    const connectionAttemptAt = '2026-11-28T13:00:00.000Z'
+    state.connection = {
+      status: 'connected',
+      last_attempt_at: connectionAttemptAt,
+      credential_cipher: 'sealed',
+    }
+
+    const res = await postSync({ trades: [closedTrade()], connectionAttemptAt })
+
+    expect(res.status).toBe(200)
+    expect(state.upserted).toHaveLength(1)
+  })
+
   it('imports a closed position', async () => {
     const res = await postSync({ trades: [closedTrade()] })
     expect(res.status).toBe(200)
     expect((await res.json()).imported).toBe(1)
     expect(state.upserted).toHaveLength(1)
     expect(state.upserted[0]).toMatchObject({ position_id: 101, user_id: 'u1', symbol: 'EURUSD' })
+  })
+
+  it('does not promote a pending broker login when an upload finishes', async () => {
+    state.connection = { status: 'pending', last_sync_at: null }
+
+    const res = await postSync({ trades: [closedTrade()] })
+
+    expect(res.status).toBe(200)
+    expect(state.connection).toMatchObject({ status: 'pending', last_sync_at: null })
+  })
+
+  it('does not revive a broker connection disconnected during an upload', async () => {
+    state.connection = { status: 'disconnected', last_sync_at: null }
+
+    const res = await postSync({ trades: [closedTrade()] })
+
+    expect(res.status).toBe(200)
+    expect(state.connection).toMatchObject({ status: 'disconnected', last_sync_at: null })
   })
 
   it('stores a stop and target the position did not have as null, not zero', async () => {

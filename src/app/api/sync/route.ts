@@ -184,12 +184,27 @@ export async function POST(req: Request) {
       trades?: unknown
       userId?: unknown
       token?: unknown
+      connectionAttemptAt?: unknown
     }>(req, { maxBytes: 1024 * 1024 })
     if (!parsed.ok) return parsed.response
     const body = parsed.value
 
     const userId = typeof body.userId === 'string' ? body.userId : ''
     const token = typeof body.token === 'string' ? body.token : ''
+    const hasConnectionAttempt = Object.prototype.hasOwnProperty.call(
+      body,
+      'connectionAttemptAt'
+    )
+    const connectionAttemptAt =
+      typeof body.connectionAttemptAt === 'string' &&
+      Number.isFinite(Date.parse(body.connectionAttemptAt))
+        ? body.connectionAttemptAt
+        : body.connectionAttemptAt === null
+          ? null
+          : undefined
+    if (hasConnectionAttempt && connectionAttemptAt === undefined) {
+      return NextResponse.json({ error: 'Invalid connection attempt' }, { status: 400 })
+    }
     if (!Array.isArray(body.trades) || !userId) {
       return NextResponse.json({ error: 'Missing trades or userId' }, { status: 400 })
     }
@@ -223,6 +238,28 @@ export async function POST(req: Request) {
         { error: 'Email verification is required before syncing trades' },
         { status: 403 }
       )
+    }
+
+    if (hasConnectionAttempt) {
+      const connectionQuery = getAdminClient()
+        .from('broker_connections')
+        .select('last_attempt_at, status, credential_cipher')
+        .eq('user_id', userId)
+      const { data: connection, error } =
+        connectionAttemptAt === null
+          ? await connectionQuery.is('last_attempt_at', null).maybeSingle()
+          : await connectionQuery.eq('last_attempt_at', connectionAttemptAt).maybeSingle()
+      if (error) throw new Error(error.message)
+      if (
+        !connection ||
+        !['connecting', 'connected'].includes(String(connection.status)) ||
+        !connection.credential_cipher
+      ) {
+        return NextResponse.json(
+          { error: 'This broker connection attempt is no longer current.' },
+          { status: 409 }
+        )
+      }
     }
 
     const limit = await rateLimit(`sync:${userId}`, 240, 60 * 60 * 1000)
@@ -308,7 +345,11 @@ export async function POST(req: Request) {
     const skipped = unique.length - fresh.length - suppressedCount
 
     if (fresh.length === 0) {
-      await touchConnection(userId, 0)
+      await touchConnection(
+        userId,
+        0,
+        hasConnectionAttempt ? connectionAttemptAt : undefined
+      )
       return NextResponse.json(
         { imported: 0, skipped, invalid: invalid.length, suppressed: suppressedCount },
         { status: 200 }
@@ -340,7 +381,11 @@ export async function POST(req: Request) {
       imported += data?.length ?? 0
     }
 
-    await touchConnection(userId, imported)
+    await touchConnection(
+      userId,
+      imported,
+      hasConnectionAttempt ? connectionAttemptAt : undefined
+    )
 
     // A prop account that just broke a rule is the one thing worth waking a
     // phone for: the trader is not looking at an app, that is the whole point of
@@ -371,18 +416,33 @@ export async function POST(req: Request) {
  * Best-effort: desktop-agent users have no row here, and a failure must never
  * fail a sync whose trades are already saved.
  */
-async function touchConnection(userId: string, imported: number) {
+async function touchConnection(
+  userId: string,
+  imported: number,
+  connectionAttemptAt: string | null | undefined
+) {
   const now = new Date().toISOString()
   try {
-    await getAdminClient()
+    let query = getAdminClient()
       .from('broker_connections')
       .update({
-        status: 'connected',
         last_sync_at: imported > 0 ? now : undefined,
         last_error: null,
         updated_at: now,
       })
       .eq('user_id', userId)
+      // Login state belongs to the supervisor, not the trade-ingest request.
+      // An upload already in flight can finish after Disconnect (or after a
+      // reconnect resets the row to pending); without this guard it resurrects
+      // a wiped connection or marks the new credentials live before they were
+      // tested. `sync_one` moves a successful login to connected explicitly.
+      .in('status', ['connecting', 'connected'])
+    if (connectionAttemptAt === null) {
+      query = query.is('last_attempt_at', null)
+    } else if (connectionAttemptAt !== undefined) {
+      query = query.eq('last_attempt_at', connectionAttemptAt)
+    }
+    await query
   } catch {
     // The table may not exist in an environment without the migration.
   }
