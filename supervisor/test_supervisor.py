@@ -2579,6 +2579,72 @@ class RetiredFolderTests(unittest.TestCase):
         self.assertEqual(sup.load_folder_bad(["a"]), {})
 
 
+class LoginBoxHealthTests(unittest.TestCase):
+    """The startup line naming slots a previous run left on MT5's Login box.
+
+    That window owns the folder's IPC pipe, so those slots fail every account
+    handed to them until it is filled. Counting them at startup is what turns a
+    silent fleet-wide slowdown into one line an operator can act on.
+    """
+
+    def setUp(self):
+        self.paths = [
+            rf"C:\MT5-Fleet\slot-{n:02d}\terminal64.exe" for n in range(3)
+        ]
+        saved = {name: getattr(sup, name) for name in ("terminal_running", "_terminal_windows")}
+        self.addCleanup(
+            lambda: [setattr(sup, name, value) for name, value in saved.items()]
+        )
+        self.dialog = {
+            "hwnd": 500,
+            "title": "337339457 - XMGlobal-MT5 9",
+            "edits": [
+                {"hwnd": 501, "top": 40, "left": 10, "text": "", "password": False},
+                {"hwnd": 502, "top": 70, "left": 10, "text": "", "password": True},
+            ],
+            "buttons": [{"hwnd": 503, "text": "Login", "visible": True}],
+        }
+        self.chart = {
+            "hwnd": 900,
+            "title": "EURUSD,H1",
+            "edits": [{"hwnd": 901, "top": 10, "left": 10, "text": "EURUSD"}],
+            "buttons": [],
+        }
+
+    def test_only_a_running_terminal_with_a_login_box_is_counted(self):
+        sup.terminal_running = lambda path: path != self.paths[2]
+
+        def windows(path):
+            if path == self.paths[0]:
+                return [self.dialog]
+            if path == self.paths[1]:
+                return [self.chart]
+            return [self.dialog]
+
+        sup._terminal_windows = windows
+
+        self.assertEqual(sup.slots_on_login_box(self.paths), [0])
+
+    def test_a_slot_with_no_terminal_path_is_skipped(self):
+        sup.terminal_running = lambda path: True
+        sup._terminal_windows = lambda path: [self.dialog]
+
+        self.assertEqual(sup.slots_on_login_box(["", None]), [])
+
+    def test_the_line_says_none_when_the_fleet_is_clear(self):
+        self.assertEqual(
+            sup.login_box_summary(4, []),
+            "  [fleet] 0 of 4 slot(s) are sitting on MT5's Login box",
+        )
+
+    def test_the_line_counts_and_names_the_stuck_slots(self):
+        line = sup.login_box_summary(14, [3, 7])
+
+        self.assertIn("2 of 14", line)
+        self.assertIn("slot 3, slot 7", line)
+        self.assertIn("filled", line)
+
+
 class FleetSummaryTests(unittest.TestCase):
     """How much of the fleet is serving accounts, and what it lost."""
 

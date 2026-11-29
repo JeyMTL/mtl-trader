@@ -4577,6 +4577,45 @@ def fleet_summary(size, free, busy, forfeited, quarantined):
     )
 
 
+def slots_on_login_box(terminals):
+    """Slots whose running terminal is showing MT5's Login box right now.
+
+    A folder left on that window by a supervisor that was stopped owns its IPC
+    pipe, so every account handed to it would answer `IPC timeout` until the box
+    is filled. Counted at startup so the operator reads it as one line instead
+    of meeting it as the first customer's failure. Only terminals that are
+    running are inspected, and a scan that fails just leaves a slot uncounted:
+    this is a report, not a gate.
+    """
+    found = []
+    for slot, path in enumerate(terminals):
+        if not path or not terminal_running(path):
+            continue
+        try:
+            if pick_login_dialog(_terminal_windows(path)):
+                found.append(slot)
+        except Exception:  # noqa: BLE001 - a health line is not worth a crash
+            continue
+    return found
+
+
+def login_box_summary(size, stuck):
+    """One startup line saying which slots a previous run left on a Login box.
+
+    Said even at zero: a folder parked on that window is the state that answers
+    `IPC timeout` for every account, so "none" is worth stating rather than
+    leaving the operator to infer it from silence.
+    """
+    if not stuck:
+        return f"  [fleet] 0 of {size} slot(s) are sitting on MT5's Login box"
+    names = ", ".join(f"slot {slot}" for slot in stuck)
+    return (
+        f"  [fleet] {len(stuck)} of {size} slot(s) are sitting on MT5's Login "
+        f"box ({names}); each is filled from its account's stored login before "
+        "it is handed one"
+    )
+
+
 def run_fleet():
     """Hand each account this host owns to a terminal of its own.
 
@@ -4663,6 +4702,10 @@ def run_fleet():
             "their folder has not logged in since it was retired",
             flush=True,
         )
+    # What a previous run left behind: a slot sitting on MT5's Login box holds
+    # its folder's IPC pipe, so it would fail every account until the box is
+    # filled. One line at startup turns that into a number.
+    print(login_box_summary(size, slots_on_login_box(terminals)), flush=True)
     # Which slots this account has already been refused by in its current round.
     attempted = {}
     # Slots whose account disconnected on purpose and left the terminal behind.

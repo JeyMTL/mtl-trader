@@ -226,6 +226,11 @@ working says so every tick, so the stalled-slot restart below only fires for a
 worker that really has stopped. Each forfeit is logged, and the cycle prints a
 `[fleet]` line whenever its free, in-use, forfeited or quarantined counts change
 (so the latest line is the fleet's real occupancy, not the state at startup).
+Startup also counts the slots a previous run left on MT5's Login box —
+`[fleet] 0 of 14 slot(s) are sitting on MT5's Login box`, or the count and the
+slot numbers when it is not zero. Those folders hold their IPC pipe, so they
+would answer `IPC timeout` for every account until the box is filled; naming
+them at startup is the difference between noticing that and blaming the broker.
 A slot can also borrow another slot's login. A portable folder MT5 has never
 authenticated opens its own Login window and answers `IPC timeout` to every
 program call, so an account re-claimed onto a folder that never held it fails
