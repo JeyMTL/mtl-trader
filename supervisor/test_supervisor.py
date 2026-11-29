@@ -2631,6 +2631,45 @@ class LoginBoxHealthTests(unittest.TestCase):
 
         self.assertEqual(sup.slots_on_login_box(["", None]), [])
 
+    def test_a_slot_that_leaves_the_box_is_reported_with_what_ended_it(self):
+        # The startup count says how many were stuck; these lines are the other
+        # half, so an operator can check the fleet actually cleared.
+        sup.terminal_running = lambda path: True
+        sup._terminal_windows = lambda path: [self.chart]
+        stuck = {0: sup.time.monotonic() - 30}
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sup.report_login_box_cleared(stuck, self.paths)
+
+        self.assertEqual(stuck, {})
+        self.assertIn("slot 0 is off MT5's Login box", out.getvalue())
+        self.assertRegex(out.getvalue(), r"after \d+ s")
+        self.assertIn("the box closed", out.getvalue())
+
+    def test_a_slot_still_on_the_box_stays_counted(self):
+        sup.terminal_running = lambda path: True
+        sup._terminal_windows = lambda path: [self.dialog]
+        stuck = {0: 0.0}
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sup.report_login_box_cleared(stuck, self.paths)
+
+        self.assertEqual(list(stuck), [0])
+        self.assertEqual(out.getvalue(), "")
+
+    def test_a_slot_whose_terminal_is_gone_counts_as_cleared(self):
+        sup.terminal_running = lambda path: False
+        stuck = {1: sup.time.monotonic() - 5}
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sup.report_login_box_cleared(stuck, self.paths)
+
+        self.assertEqual(stuck, {})
+        self.assertIn("its terminal is no longer running", out.getvalue())
+
     def test_the_line_says_none_when_the_fleet_is_clear(self):
         self.assertEqual(
             sup.login_box_summary(4, []),

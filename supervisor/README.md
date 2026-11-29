@@ -231,6 +231,10 @@ Startup also counts the slots a previous run left on MT5's Login box —
 slot numbers when it is not zero. Those folders hold their IPC pipe, so they
 would answer `IPC timeout` for every account until the box is filled; naming
 them at startup is the difference between noticing that and blaming the broker.
+Each of those slots then gets its own line when it leaves the box —
+`[login] slot 3 is off MT5's Login box after 41 s (the box closed)`, or
+`(its terminal is no longer running)` when that is what ended it — so the
+startup count can be checked against the recovery instead of assumed.
 A slot can also borrow another slot's login. A portable folder MT5 has never
 authenticated opens its own Login window and answers `IPC timeout` to every
 program call, so an account re-claimed onto a folder that never held it fails

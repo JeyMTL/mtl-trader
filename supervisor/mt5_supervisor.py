@@ -4599,6 +4599,38 @@ def slots_on_login_box(terminals):
     return found
 
 
+def report_login_box_cleared(stuck, terminals):
+    """Say when a slot that was on MT5's Login box leaves it.
+
+    `stuck` maps each slot the startup line named to when it was first seen
+    there, and loses the slots that clear. The startup count alone cannot say
+    whether the fleet recovered, so this is the other half: one line per slot,
+    with how long it stayed and what ended it. A slot whose terminal is gone
+    counts as cleared too - the folder is not holding a box, which is the state
+    the next account cares about - and the line says that is why.
+    """
+    for slot in list(stuck):
+        path = terminals[slot] if 0 <= slot < len(terminals) else ""
+        if not path:
+            del stuck[slot]
+            continue
+        running = terminal_running(path)
+        if running:
+            try:
+                if pick_login_dialog(_terminal_windows(path)):
+                    continue
+            except Exception:  # noqa: BLE001 - leave it counted for next pass
+                continue
+        seconds = max(0, int(time.monotonic() - stuck[slot]))
+        reason = "the box closed" if running else "its terminal is no longer running"
+        print(
+            f"  [login] slot {slot} is off MT5's Login box after {seconds} s "
+            f"({reason})",
+            flush=True,
+        )
+        del stuck[slot]
+
+
 def login_box_summary(size, stuck):
     """One startup line saying which slots a previous run left on a Login box.
 
@@ -4704,8 +4736,11 @@ def run_fleet():
         )
     # What a previous run left behind: a slot sitting on MT5's Login box holds
     # its folder's IPC pipe, so it would fail every account until the box is
-    # filled. One line at startup turns that into a number.
-    print(login_box_summary(size, slots_on_login_box(terminals)), flush=True)
+    # filled. One line at startup turns that into a number, and each of those
+    # slots gets a line when it leaves the box, so the count can be checked
+    # against the recovery instead of assumed.
+    stuck = {slot: time.monotonic() for slot in slots_on_login_box(terminals)}
+    print(login_box_summary(size, stuck), flush=True)
     # Which slots this account has already been refused by in its current round.
     attempted = {}
     # Slots whose account disconnected on purpose and left the terminal behind.
@@ -4716,6 +4751,8 @@ def run_fleet():
     try:
         while True:
             session_reminders()
+            if stuck:
+                report_login_box_cleared(stuck, terminals)
             for slot in release_quarantined(quarantined, terminals):
                 print(f"  slot {slot} is free again; returning it to the rotation")
                 if slot not in free:
