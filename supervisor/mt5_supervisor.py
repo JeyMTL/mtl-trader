@@ -2436,7 +2436,9 @@ def attach_to_signed_in_terminal(path, login, portable, seconds=45):
         time.sleep(1.0)
 
 
-def fill_login_dialog(path, login, password, server="", timeout=12, windows=None):
+def fill_login_dialog(
+    path, login, password, server="", timeout=12, windows=None, wait_seconds=15
+):
     """Type the account's own details into MT5's Login box and press Login.
 
     The fail-safe for the case this host kept hitting: MT5 boots a saved account
@@ -2455,23 +2457,45 @@ def fill_login_dialog(path, login, password, server="", timeout=12, windows=None
     """
     if os.name != "nt":
         return False
-    if windows is None:
+    own_scan = windows is None
+    if own_scan:
         windows = _terminal_windows(path)
     dialog = pick_login_dialog(windows, login, server)
+    if not dialog and own_scan and wait_seconds > 0:
+        # MT5 draws its Login box a few seconds into a cold start, and the first
+        # program call fails before the box is even on screen. Deciding "no box"
+        # from that first look stopped the slot's terminal and started it again
+        # with the account on its command line, which on the host is a window
+        # that appears to close and open by itself. Look again before calling the
+        # box absent.
+        waited = 0.0
+        while not dialog and waited < wait_seconds:
+            time.sleep(0.5)
+            waited += 0.5
+            windows = _terminal_windows(path)
+            dialog = pick_login_dialog(windows, login, server)
     if not dialog:
-        # A masked field that could not be paired with an account field is the
-        # one silent case: the box is on screen, was not recognised, and the
-        # account is restarted with its credentials on the command line instead.
-        # No masked field at all is the ordinary path - most failures are the
-        # network, not the Login box - and says nothing.
         if any(
             any(entry.get("password") for entry in window.get("edits") or [])
             for window in windows
         ):
+            # A masked field that could not be paired with an account field: the
+            # box is on screen, was not recognised, and the account is restarted
+            # with its credentials on the command line instead.
             print(
                 f"  [warn] a password box on the terminal at {path} was not "
                 "recognised as MT5's login box; the account is started with its "
                 "credentials on the command line instead",
+                flush=True,
+            )
+        else:
+            # No box at all. This only runs on a terminal-side failure, so the
+            # line is worth printing: it says the stop-and-start that follows is
+            # the fallback working, not a terminal with a mind of its own.
+            print(
+                f"  [login] no login box on the terminal at {path} after "
+                f"{wait_seconds:g} s; the account is started on its command "
+                "line instead",
                 flush=True,
             )
         return False

@@ -2615,6 +2615,50 @@ class FillLoginBoxTests(unittest.TestCase):
         # the network - so the fallback stays quiet.
         self.assertNotIn("password box", out.getvalue())
 
+    def test_it_waits_for_the_box_a_cold_start_has_not_drawn_yet(self):
+        # A slot handed an account while MT5 is still booting answers IPC timeout
+        # before its Login box exists. Reading that first scan as "no box"
+        # stopped the terminal and started it again - the window that appears to
+        # close and open by itself on the host.
+        fake = self.FakeUser32()
+        scans = [[], [self.dialog]]
+        saved = sup._terminal_windows
+        self.addCleanup(setattr, sup, "_terminal_windows", saved)
+        sup._terminal_windows = lambda _path: scans.pop(0) if scans else [self.dialog]
+
+        sup._USER32 = fake
+        with mock.patch.object(sup.time, "sleep", lambda _s: None):
+            result = sup.fill_login_dialog(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe",
+                337339457,
+                "invest0r-pw",
+                "XMGlobal-MT5 9",
+            )
+
+        self.assertTrue(result)
+        self.assertEqual(fake.pressed, [503])
+
+    def test_a_terminal_with_no_box_says_what_happens_next(self):
+        # The fallback stops this terminal and starts it with the account on its
+        # command line; without a line, that looks like a terminal restarting on
+        # its own.
+        fake = self.FakeUser32()
+        out = io.StringIO()
+
+        sup._USER32 = fake
+        with contextlib.redirect_stdout(out):
+            result = sup.fill_login_dialog(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe",
+                337339457,
+                "invest0r-pw",
+                "XMGlobal-MT5 9",
+                windows=[],
+            )
+
+        self.assertFalse(result)
+        self.assertIn("no login box on the terminal", out.getvalue())
+        self.assertEqual(fake.writes, [])
+
     def test_a_password_box_it_cannot_pair_says_so(self):
         # A box on screen that was not recognised is the silent half of the
         # fallback: the terminal is restarted with the account on its command
