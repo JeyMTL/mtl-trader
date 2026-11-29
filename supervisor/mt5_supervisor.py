@@ -3747,10 +3747,14 @@ def sync_one(row, terminal=None):
 
 
 def single_connected():
-    """The one connected account this host owns, if there is exactly one.
+    """The one connected account this host owns, and why none can be watched.
 
-    Counted only over owned rows: another host's connected account must not
-    switch our watch mode off, and must never be watched from here.
+    Returns `(row, reason)`. Counted only over owned rows: another host's
+    connected account must not switch our watch mode off, and must never be
+    watched from here. `reason` is None when nothing is connected - that is an
+    idle host, not a fault - and a sentence when there *is* a connected card
+    that this session cannot watch. Returning None into silence is what let a
+    host sit here for hours while the app said Connected and nothing journaled.
     """
     try:
         response = requests.get(
@@ -3769,12 +3773,37 @@ def single_connected():
             },
             timeout=TIMEOUT,
         )
-    except requests.RequestException:
-        return None
+    except requests.RequestException as error:
+        return None, (
+            f"could not read which account is connected ({error}); no session is "
+            "being watched"
+        )
     if response.status_code != 200:
-        return None
+        return None, (
+            f"could not read which account is connected (HTTP "
+            f"{response.status_code}); no session is being watched"
+        )
     rows = [row for row in response.json() if owns(row["user_id"])]
-    return rows[0] if len(rows) == 1 else None
+    if len(rows) > 1:
+        return None, (
+            f"{len(rows)} accounts are connected and one terminal watches one "
+            "session; the rest wait for the refresh cycle"
+        )
+    return (rows[0] if rows else None), None
+
+
+def claim_for_watch():
+    """The accounts waiting while a session is held, or [] with the reason.
+
+    Returns `(rows, error)`. A Supabase blip must not end a watch, but it must
+    not be silent either: the host would keep the terminal while another
+    account's card stayed on `pending`, and the only record of the session was
+    the tick counter in the slot that already had one.
+    """
+    try:
+        return claim(), None
+    except requests.RequestException as error:
+        return [], str(error)
 
 
 def connection_state(user_id):
@@ -3956,6 +3985,9 @@ def watch(row, terminal=None, contended=True, should_yield=None, progress=None):
 
         last_status = time.monotonic()
         last_reconcile = time.monotonic()
+        # Said once when the waiting-account check goes dark, and reset quietly
+        # when it answers again.
+        claim_problem = False
         # A fleet slot is the only session on its terminal and claims nothing, so
         # checking whether its account is still there can run faster than the
         # cycle: that check is what turns a Disconnect into a free slot. The
@@ -4053,10 +4085,16 @@ def watch(row, terminal=None, contended=True, should_yield=None, progress=None):
                             )
                     state = connection_state(user_id)
                     if contended:
-                        try:
-                            claimed = claim()
-                        except requests.RequestException:
-                            claimed = []
+                        claimed, claim_error = claim_for_watch()
+                        if claim_error and not claim_problem:
+                            claim_problem = True
+                            print(
+                                f"  [warn] could not check for waiting accounts "
+                                f"({claim_error}); keeping the session",
+                                flush=True,
+                            )
+                        elif not claim_error:
+                            claim_problem = False
                         release = must_release(
                             user_id,
                             state,
@@ -5024,6 +5062,9 @@ def main():
 
     print("MTL Ledger supervisor - polling for connections")
     startup_broker_check()
+    # The last reason no session could be watched, so a persistent outage is one
+    # line rather than one every cycle.
+    watch_problem = None
 
     while True:
         session_reminders()
@@ -5033,7 +5074,22 @@ def main():
             print(f"[warn] could not reach Supabase: {error}")
             rows = []
 
-        for row in rows:
+        # This host signs in to one account at a time, so everything after the
+        # first row is waiting behind a sync that can take ten minutes on a
+        # fresh account. Say so: before this, the queue was silent and the card
+        # on `pending` had nothing to point at in the log.
+        if len(rows) > 1:
+            print(
+                f"  [queue] {len(rows)} account(s) claimed; synced one at a "
+                "time, so the last waits behind the ones before it",
+                flush=True,
+            )
+        for position, row in enumerate(rows, 1):
+            print(
+                f"  {row['user_id'][:8]}\u2026 claimed"
+                + (f" ({position} of {len(rows)})" if len(rows) > 1 else ""),
+                flush=True,
+            )
             try:
                 sync_one(row)
             except Exception as error:  # noqa: BLE001 - one account must not stop the rest
@@ -5043,13 +5099,21 @@ def main():
             break
 
         if WATCH_SECONDS > 0:
-            watched = single_connected()
+            watched, problem = single_connected()
             if watched:
+                watch_problem = None
                 try:
                     watch(watched)
                 except Exception as error:  # noqa: BLE001
                     report_failure(watched, error)
                 continue
+            if problem and problem != watch_problem:
+                watch_problem = problem
+                print(f"  [warn] {problem}", flush=True)
+            elif not problem:
+                # Nothing connected is an idle host; a later problem is news
+                # again.
+                watch_problem = None
 
         time.sleep(CYCLE_SECONDS)
 

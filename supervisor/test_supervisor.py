@@ -2684,6 +2684,85 @@ class LoginBoxHealthTests(unittest.TestCase):
         self.assertIn("filled", line)
 
 
+class SingleSessionWatchTests(unittest.TestCase):
+    """Why the sequential host has no session to watch, and that it says so.
+
+    One terminal holds one session, so a card can read `connected` while this
+    host watches nothing: the status read failed, or two accounts are connected
+    at once. Both used to return None into silence, and the host sat there while
+    the app said Connected and nothing journaled.
+    """
+
+    def answer(self, status=200, rows=()):
+        response = mock.Mock(status_code=status)
+        response.json.return_value = list(rows)
+        return mock.patch.object(sup.requests, "get", return_value=response)
+
+    def test_one_connected_account_is_the_session_to_watch(self):
+        with self.answer(rows=[{"user_id": "u1"}]), mock.patch.object(
+            sup, "owns", lambda user_id: True
+        ):
+            row, problem = sup.single_connected()
+
+        self.assertEqual(row, {"user_id": "u1"})
+        self.assertIsNone(problem)
+
+    def test_nothing_connected_is_idle_not_a_problem(self):
+        with self.answer(rows=[]):
+            row, problem = sup.single_connected()
+
+        self.assertIsNone(row)
+        self.assertIsNone(problem)
+
+    def test_an_unreadable_list_says_no_session_is_watched(self):
+        boom = sup.requests.RequestException("timed out")
+        with mock.patch.object(sup.requests, "get", side_effect=boom):
+            row, problem = sup.single_connected()
+
+        self.assertIsNone(row)
+        self.assertIn("could not read which account is connected", problem)
+        self.assertIn("no session is being watched", problem)
+
+    def test_a_failed_status_read_names_the_code(self):
+        with self.answer(status=503):
+            row, problem = sup.single_connected()
+
+        self.assertIsNone(row)
+        self.assertIn("HTTP 503", problem)
+
+    def test_two_connected_accounts_name_the_refresh_cycle(self):
+        with self.answer(rows=[{"user_id": "u1"}, {"user_id": "u2"}]), \
+                mock.patch.object(sup, "owns", lambda user_id: True):
+            row, problem = sup.single_connected()
+
+        self.assertIsNone(row)
+        self.assertIn("2 accounts are connected", problem)
+        self.assertIn("refresh cycle", problem)
+
+    def test_another_hosts_connected_account_is_not_counted(self):
+        with self.answer(rows=[{"user_id": "mine"}, {"user_id": "theirs"}]), \
+                mock.patch.object(sup, "owns", lambda user_id: user_id == "mine"):
+            row, problem = sup.single_connected()
+
+        self.assertEqual(row, {"user_id": "mine"})
+        self.assertIsNone(problem)
+
+    def test_a_failed_waiting_account_check_keeps_the_error_for_the_log(self):
+        boom = sup.requests.RequestException("timed out")
+        with mock.patch.object(sup, "claim", side_effect=boom):
+            rows, error = sup.claim_for_watch()
+
+        self.assertEqual(rows, [])
+        self.assertIn("timed out", error)
+
+    def test_waiting_accounts_are_returned_without_an_error(self):
+        with mock.patch.object(sup, "claim", return_value=[{"user_id": "u1"}]):
+            rows, error = sup.claim_for_watch()
+
+        self.assertEqual(rows, [{"user_id": "u1"}])
+        self.assertIsNone(error)
+
+
 class _StopFleet(Exception):
     """Ends `run_fleet` after the cycles a test asked for."""
 
