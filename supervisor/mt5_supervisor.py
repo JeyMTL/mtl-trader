@@ -77,6 +77,7 @@ import queue
 import re
 import shutil
 import sys
+import threading
 import time
 import unicodedata
 import zlib
@@ -213,6 +214,16 @@ SESSION_SETTLE_SECONDS = float(os.environ.get("SESSION_SETTLE_SECONDS", "20"))
 # on the host, and remembered here for every slot that comes after it.
 SERVERS_STORE = os.environ.get("MT5_SERVERS_STORE", "").strip() or str(
     Path(__file__).resolve().parent / "servers.dat"
+)
+
+# Where the host keeps an account file MT5 has actually authenticated. Until a
+# portable folder has logged in once, MT5 opens its own Login window at startup
+# and answers every program login with `-10005 IPC timeout`, which the fleet fell
+# into as soon as an account was re-claimed onto a folder that had never held it.
+# A folder booting from a file another folder authenticated needs no person, so
+# one good login is kept here and given to every slot before it starts.
+ACCOUNTS_STORE = os.environ.get("MT5_ACCOUNTS_STORE", "").strip() or str(
+    Path(__file__).resolve().parent / "accounts.dat"
 )
 
 # A fresh login answers "no deals" for a moment while the terminal downloads
@@ -1993,6 +2004,447 @@ def stop_terminal_process(path):
     return True
 
 
+# What MT5's Login box calls its confirm button, in the builds and languages seen
+# on this host. Anything else is not pressed: a button named differently might be
+# "Register" or "Cancel".
+LOGIN_BUTTON_TEXTS = (
+    "login",
+    "log in",
+    "sign in",
+    "authorize",
+    "authorise",
+    "ok",
+)
+# ES_PASSWORD: the masked edit in that box, which is what tells it apart from
+# every other dialog a terminal can have open.
+EDIT_PASSWORD_STYLE = 0x0020
+WM_COMMAND = 0x0111
+BM_CLICK = 0x00F5
+GWL_STYLE = -16
+# Filled in on first use by `_user32()`.
+_USER32 = None
+
+
+def pick_login_dialog(windows, login=None, server=""):
+    """The window on this terminal that is asking for a login, or None.
+
+    Windows are plain dicts, as `_terminal_windows()` collects them, so the choice
+    is testable without a terminal. A login box is a dialog with a masked field
+    and another field above it; a chart, the account wizard's server list and
+    every other window have no such pair and are never touched. Typing a
+    customer's password into the wrong control is the one mistake this guard
+    exists to make impossible, so the test is strict: two visible fields, one of
+    them masked, and the masked one below the other.
+
+    Returns `{hwnd, title, login, password, button}` - the three control handles
+    to drive - or None.
+    """
+    wanted = str(login or "").strip().lower()
+    best = None
+    for window in windows or ():
+        if not window.get("visible", True):
+            continue
+        edits = [e for e in window.get("edits", ()) if e.get("visible", True)]
+        if len(edits) < 2:
+            continue
+        edits.sort(key=lambda e: (e.get("top", 0), e.get("left", 0)))
+        masked = [e for e in edits if e.get("password")]
+        if masked:
+            password = masked[0]
+            above = [
+                e
+                for e in edits
+                if e is not password and e.get("top", 0) <= password.get("top", 0)
+            ]
+            if not above:
+                continue
+            login_field = above[-1]
+        else:
+            # No masked field (a build that reveals the password): the box still
+            # puts the login first, which is the order MT5 has always used.
+            login_field, password = edits[0], edits[1]
+        buttons = [
+            b
+            for b in window.get("buttons", ())
+            if b.get("visible", True)
+            and str(b.get("text", "")).strip().lower() in LOGIN_BUTTON_TEXTS
+        ]
+        named = [
+            b
+            for b in buttons
+            if str(b.get("text", "")).strip().lower() in ("login", "log in", "sign in")
+        ]
+        button = (named or buttons or [None])[0]
+        title = str(window.get("title", ""))
+        score = 0
+        if wanted and wanted in title.lower():
+            score += 2
+        if server and str(server).lower() in title.lower():
+            score += 1
+        if button is not None:
+            score += 1
+        if best is None or score > best[0]:
+            best = (
+                score,
+                {
+                    "hwnd": window.get("hwnd"),
+                    "title": title,
+                    "login": login_field,
+                    "password": password,
+                    "button": button,
+                },
+            )
+    return best[1] if best else None
+
+
+def _user32():
+    """user32 with the calls this module makes declared once.
+
+    Kept in one place so tests can replace it, and so every call site gets the
+    same `restype`: a handle or BOOL read through the default `c_int` is
+    truncated on x64, which silently turns a successful call into a failure.
+    """
+    global _USER32
+    if _USER32 is None:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.SetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
+        user32.SetWindowTextW.restype = wintypes.BOOL
+        user32.SendMessageW.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        user32.SendMessageW.restype = wintypes.LPARAM
+        user32.IsWindow.argtypes = [wintypes.HWND]
+        user32.IsWindow.restype = wintypes.BOOL
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.IsWindowEnabled.argtypes = [wintypes.HWND]
+        user32.IsWindowEnabled.restype = wintypes.BOOL
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        _USER32 = user32
+    return _USER32
+
+
+def _control_text(user32, hwnd, limit=512):
+    """What a control holds right now, or "" when it will not say.
+
+    Read back straight after a write: a password field may refuse this, but a
+    login field does not, and a field that did not take the write is a Login
+    press that submits a blank - which the broker counts as a failed attempt.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    buffer = ctypes.create_unicode_buffer(limit)
+    length = user32.GetWindowTextW(hwnd, buffer, limit)
+    if length <= 0:
+        return ""
+    return buffer.value
+
+
+def _terminal_windows(path):
+    """The windows of the terminal at `path` that hold fields, with their fields.
+
+    Scoped by executable path, not by window title: on a host serving several
+    customers, a title match could reach another slot's terminal. Returns an
+    empty list off Windows or when anything about the query fails, because not
+    finding a login box only costs the fallback this is a fallback for.
+
+    Every window in that terminal is a candidate, not just the top-level ones:
+    MT5 draws its dialogs inside the main frame, so its Login box is a child
+    window. A candidate is any window whose *own* children include a text field,
+    which is what a dialog with fields looks like in either model, and its
+    buttons are collected from its whole subtree.
+    """
+    if os.name != "nt" or not path:
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user32.EnumWindows.argtypes = [enum_proc, wintypes.LPARAM]
+        user32.EnumChildWindows.argtypes = [wintypes.HWND, enum_proc, wintypes.LPARAM]
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        user32.GetParent.argtypes = [wintypes.HWND]
+        user32.GetParent.restype = wintypes.HWND
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        # Without this the handle is returned as a 32-bit int and truncated on
+        # x64, so every image lookup fails and no window is ever recognised.
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+
+        def text(hwnd):
+            length = user32.GetWindowTextLengthW(hwnd)
+            buffer = ctypes.create_unicode_buffer(max(1, length + 1))
+            user32.GetWindowTextW(hwnd, buffer, max(1, length + 1))
+            return buffer.value
+
+        def class_name(hwnd):
+            buffer = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(hwnd, buffer, 256)
+            return buffer.value
+
+        def children(hwnd):
+            found = []
+
+            def collect_child(child, _lparam):
+                found.append(child)
+                return True
+
+            user32.EnumChildWindows(hwnd, enum_proc(collect_child), 0)
+            return found
+
+        def pid_of(hwnd):
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            return pid.value
+
+        def image_of(pid):
+            handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED
+            if not handle:
+                return ""
+            try:
+                size = wintypes.DWORD(32768)
+                buffer = ctypes.create_unicode_buffer(size.value)
+                if kernel32.QueryFullProcessImageNameW(
+                    handle, 0, buffer, ctypes.byref(size)
+                ):
+                    return buffer.value
+                return ""
+            finally:
+                kernel32.CloseHandle(handle)
+
+        target = os.path.normcase(os.path.abspath(path))
+        windows = []
+        seen = {}
+
+        def control_entry(hwnd):
+            """A field or button, or None for any other control."""
+            if not user32.IsWindowVisible(hwnd):
+                return None
+            # Not an exact match: MT5's own dialogs use the plain `Edit` and
+            # `Button` classes, but a themed or third-party host registers
+            # `WindowsForms10.EDIT.app.0…`. The control word is in the name.
+            lowered = class_name(hwnd).lower()
+            if "edit" not in lowered and "button" not in lowered:
+                return None
+            box = wintypes.RECT()
+            user32.GetWindowRect(hwnd, ctypes.byref(box))
+            entry = {
+                "hwnd": hwnd,
+                "kind": "edit" if "edit" in lowered else "button",
+                "text": text(hwnd),
+                "top": box.top,
+                "left": box.left,
+                "visible": True,
+            }
+            if entry["kind"] == "edit":
+                entry["password"] = bool(
+                    user32.GetWindowLongW(hwnd, GWL_STYLE) & EDIT_PASSWORD_STYLE
+                )
+            return entry
+
+        def visit(hwnd, _lparam):
+            pid = pid_of(hwnd)
+            if not pid or not user32.IsWindowVisible(hwnd):
+                return True
+            if pid not in seen:
+                seen[pid] = os.path.normcase(image_of(pid))
+            if seen[pid] != target:
+                return True
+            title = text(hwnd)
+            # One pass over the subtree, grouped by each control's parent: the
+            # parent of a field is the dialog it belongs to. Asking every
+            # descendant for its own children instead was quadratic, and a
+            # terminal showing charts has hundreds of descendants.
+            fields, buttons = {}, []
+            for child in children(hwnd):
+                entry = control_entry(child)
+                if entry is None:
+                    continue
+                kind = entry.pop("kind")
+                parent = user32.GetParent(child)
+                if kind == "edit":
+                    fields.setdefault(parent, []).append(entry)
+                else:
+                    buttons.append((parent, entry))
+            if not fields:
+                return True
+            for owner, edits in fields.items():
+                # The confirm button can sit under a nested panel, so a dialog
+                # with no button of its own takes the window's buttons.
+                own = [b for b in buttons if b[0] == owner]
+                kept = own or buttons
+                windows.append(
+                    {
+                        "hwnd": owner,
+                        "title": text(owner) or title,
+                        "class": class_name(owner),
+                        "visible": True,
+                        "edits": edits,
+                        "buttons": [entry for _parent, entry in kept],
+                    }
+                )
+            return True
+
+        user32.EnumWindows(enum_proc(visit), 0)
+        return windows
+    except Exception as error:  # noqa: BLE001 - a missing box is not a failure
+        print(f"  [warn] could not look for a login box at {path}: {error}", flush=True)
+        return []
+
+
+def attach_to_signed_in_terminal(path, login, portable, seconds=45):
+    """Attach to a terminal that has just signed in from its own Login box.
+
+    MT5 hides that box as soon as the authorisation is accepted, but
+    `initialize()` keeps answering `IPC timeout` until the terminal has finished
+    the work, so a single attach would read a working login as another failure -
+    and the next step after a failure is starting a second instance in the same
+    folder and then closing the terminal that just logged in. Waiting is what
+    keeps the login this was called to obtain.
+
+    `mt5.initialize` is called directly rather than through
+    `initialize_terminal`: that helper rewrites the terminal's `common.ini`
+    before every start because a running terminal owns the file, and this loop
+    runs against a terminal that is already up.
+    """
+    portable = MT5_PORTABLE if portable is None else portable
+    deadline = time.monotonic() + max(1.0, float(seconds))
+    while True:
+        try:
+            if mt5.initialize(path, portable=portable, timeout=INIT_TIMEOUT_MS):
+                info = mt5.account_info()
+                if info is not None and int(
+                    getattr(info, "login", 0) or 0
+                ) == int(login):
+                    return True
+                mt5.shutdown()
+        except Exception:  # noqa: BLE001 - a dead pipe is worth another try
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1.0)
+
+
+def fill_login_dialog(path, login, password, server="", timeout=12, windows=None):
+    """Type the account's own details into MT5's Login box and press Login.
+
+    The fail-safe for the case this host kept hitting: MT5 boots a saved account
+    that no longer authorises, puts its Login box on screen, and every program
+    call answers `IPC timeout` because that box owns the folder's IPC pipe. A
+    person types the investor password and it signs in - so the supervisor does
+    the same, from the credential it already holds for this account, and nothing
+    waits for somebody to be watching the screen.
+
+    Only the slot's own terminal is touched, and only a window that really is a
+    login box (see `pick_login_dialog`). Returns True when the box closed, which
+    is what signing in does; a box still open means MT5 refused the details.
+
+    `windows` exists for the tests: the choice and the wait are what they pin
+    down, not the Win32 plumbing underneath.
+    """
+    if os.name != "nt":
+        return False
+    if windows is None:
+        windows = _terminal_windows(path)
+    dialog = pick_login_dialog(windows, login, server)
+    if not dialog:
+        return False
+    user32 = _user32()
+    login_hwnd = dialog["login"]["hwnd"]
+    password_hwnd = dialog["password"]["hwnd"]
+    try:
+        # Both must land. Windows refuses a cross-process write when the target
+        # runs at a higher integrity level, and pressing Login with a blank
+        # password field would spend an attempt on nothing and read as "the
+        # password is wrong".
+        placed = user32.SetWindowTextW(
+            login_hwnd, str(login)
+        ) and user32.SetWindowTextW(password_hwnd, str(password))
+    except Exception as error:  # noqa: BLE001 - just do not press Login
+        print(f"  [warn] could not fill the login box at {path}: {error}", flush=True)
+        return False
+    if not placed:
+        print(
+            f"  [warn] Windows refused to type into the login box at {path}; "
+            "it is not filled and Login is not pressed",
+            flush=True,
+        )
+        return False
+    # A write that returns TRUE is not proof the field took it. The login field
+    # is readable; if it does not hold the account, this box is not one this can
+    # fill safely and the command-line start gets the job instead.
+    shown = _control_text(user32, login_hwnd)
+    if shown.strip() != str(login).strip():
+        print(
+            f"  [warn] the login box at {path} did not take the account "
+            f"({shown!r} instead of {str(login)!r}); Login is not pressed and "
+            "the slot is started with the account on its command line instead",
+            flush=True,
+        )
+        return False
+    # A password field may refuse to be read back; when it does answer, the
+    # answer has to be the password, or the broker would see a blank one.
+    entered = _control_text(user32, password_hwnd)
+    if entered and entered != str(password):
+        print(
+            f"  [warn] the password field in the login box at {path} holds "
+            "something else; Login is not pressed",
+            flush=True,
+        )
+        return False
+    button = dialog.get("button")
+    if button is not None and user32.IsWindowEnabled(button["hwnd"]):
+        user32.SendMessageW(button["hwnd"], BM_CLICK, 0, 0)
+    else:
+        # A disabled button ignores BM_CLICK, and a box without one still takes
+        # Enter, which is what IDOK is.
+        user32.SendMessageW(dialog["hwnd"], WM_COMMAND, 1, 0)
+    deadline = time.monotonic() + max(1.0, float(timeout))
+    while time.monotonic() < deadline:
+        # Hidden counts as gone: MT5 can hide the box instead of destroying it,
+        # and waiting for a destroyed window would report a working login as a
+        # refused one.
+        if not user32.IsWindowVisible(dialog["hwnd"]):
+            print(
+                f"  [login] filled MT5's login box at {path} and it signed in",
+                flush=True,
+            )
+            return True
+        time.sleep(0.5)
+    print(
+        f"  [warn] MT5's login box at {path} stayed open after it was filled; "
+        "the login it wants is not this account's password",
+        flush=True,
+    )
+    return False
+
+
 def slot_account_file(terminal):
     """The account file a slot's portable terminal boots from."""
     return Path(terminal).parent / "config" / "accounts.dat"
@@ -2001,6 +2453,228 @@ def slot_account_file(terminal):
 def slot_seed_file(terminal):
     """Where a slot keeps the account file it started the run with."""
     return Path(terminal).parent / "config" / "accounts.dat.seed"
+
+
+def accounts_store_file():
+    """The host-wide account file any slot can boot from.
+
+    A portable folder that has never authenticated answers `-10005 IPC timeout`
+    to every program login, and MT5 takes that first authentication only from a
+    person. This is the file one such login wrote, kept where every slot can pick
+    it up - beside the supervisor, or at `MT5_ACCOUNTS_STORE` - so a second one
+    is never needed.
+    """
+    return Path(ACCOUNTS_STORE)
+
+
+# Terminals this process has seen authenticate. Only a folder that logged in here
+# may teach the fleet: an account file carries credentials, and publishing one
+# that was never proven would spread a broken login to every slot instead of
+# fixing one.
+_authenticated_slots = set()
+# Serialises writes to the shared login file inside this process; the staging
+# name carries the pid and thread id for the processes beside it.
+_store_lock = threading.Lock()
+
+
+def note_slot_login(terminal):
+    """Remember that this folder just logged in, so its file may be shared."""
+    if terminal:
+        _authenticated_slots.add(os.path.abspath(terminal))
+
+
+def forget_slot_login(terminal):
+    """Stop sharing a folder's file after an attempt there went wrong.
+
+    A slot that logged in and then failed holds whatever MT5 saved when it gave
+    up - the account number without the password that opens it - and that file
+    boots the next folder into the same Login window. Only a folder whose last
+    job ended cleanly may teach the fleet.
+    """
+    if terminal:
+        _authenticated_slots.discard(os.path.abspath(terminal))
+
+
+def publish_login(terminal):
+    """Keep the account file of a slot that has proved it can log in.
+
+    Only called with the terminal stopped: MT5 writes `accounts.dat` as it exits,
+    so a copy taken mid-run can be half a file and would poison every slot that
+    adopted it. A file identical to the slot's own seed says nothing new (it is
+    what a failed attempt was reset to), so it is not published either.
+    """
+    if not terminal or os.path.abspath(terminal) not in _authenticated_slots:
+        return False
+    account = slot_account_file(terminal)
+    if not account.is_file() or _file_size(account) <= 0:
+        return False
+    seed = slot_seed_file(terminal)
+    try:
+        if seed.is_file() and seed.read_bytes() == account.read_bytes():
+            return False
+    except OSError:
+        return False
+    return _copy_login_to_store(terminal, "kept the login learned by")
+
+
+def _copy_login_to_store(terminal, label):
+    """Copy a slot's account file over the host store; False when nothing is new.
+
+    `label` is how the log says where the login came from: a session this process
+    watched authenticate, or a person sitting at the terminal. Both are logins
+    MT5 accepted; they differ only in who made them.
+    """
+    account = slot_account_file(terminal)
+    if not account.is_file() or _file_size(account) <= 0:
+        return False
+    if terminal_running(terminal):
+        return False
+    store = accounts_store_file()
+    try:
+        data = account.read_bytes()
+        if store.is_file():
+            current = store.read_bytes()
+            if current == data:
+                return False
+            # `accounts.dat` is a list of saved logins, so a slot that has
+            # learned fewer of them writes a shorter file. That is allowed - the
+            # account being published is in it - but a shrinking fleet-wide
+            # login is worth seeing in the log, because the slots that lose an
+            # entry are the ones that go back to the wizard.
+            if len(data) < len(current):
+                print(
+                    f"  [warn] the shared login file shrinks from {len(current)} "
+                    f"to {len(data)} bytes, published by "
+                    f"{account.parent.parent.name}",
+                    flush=True,
+                )
+        # Slot workers publish at the same time as they finish, and the startup
+        # scan publishes from the main thread. One shared staging name meant two
+        # writers could interleave into it and `os.replace` would then promote a
+        # half-written file to the fleet-wide login.
+        with _store_lock:
+            store.parent.mkdir(parents=True, exist_ok=True)
+            staging = store.with_name(
+                f"{store.name}.{os.getpid()}.{threading.get_ident()}.new"
+            )
+            try:
+                staging.write_bytes(data)
+                os.replace(staging, store)
+            finally:
+                try:
+                    staging.unlink()
+                except OSError:
+                    pass
+    except OSError as error:
+        print(
+            f"  [warn] could not keep the login of {account.parent.parent.name}: "
+            f"{error}",
+            flush=True,
+        )
+        return False
+    print(
+        f"  [logins] {label} {account.parent.parent.name} "
+        f"({_file_size(store)} bytes); every slot starts from it from now on",
+        flush=True,
+    )
+    return True
+
+
+def publish_hand_login(terminal):
+    """Keep a login a person made in a slot, without waiting for a session there.
+
+    The runbook's one hand login is what teaches a folder a broker MT5 will not
+    take from a program, and until now it reached the rest of the fleet only
+    after that slot happened to finish a session cleanly - or after somebody ran
+    `spread-slot-login.ps1`. A person who logged in and closed the terminal has
+    produced exactly the file a session produces, so it is published the moment
+    the folder is idle: one login anywhere, every slot from then on.
+    """
+    if not terminal or not slot_account_file(terminal).is_file():
+        return False
+    return _copy_login_to_store(terminal, "kept the login made by hand in")
+
+
+def publish_newest_hand_login(terminals, skip=()):
+    """Publish the newest account file on the host when no slot has yet.
+
+    Covers the login made while this was not running: the operator logs in by
+    hand, closes the terminal, and starts the supervisor. Every slot should start
+    from that login, not from whatever the store held before it. Only the newest
+    file that is newer than the store is taken, and only when its folder is idle
+    - MT5 writes `accounts.dat` on the way out, so a running folder has nothing
+    whole to offer. Folders retired for refusing a login are skipped: their file
+    is the last attempt that failed, not a login that worked.
+    """
+    store = accounts_store_file()
+    try:
+        store_at = store.stat().st_mtime if store.is_file() else 0.0
+    except OSError:
+        store_at = 0.0
+    newest, newest_at = None, store_at
+    for slot, path in enumerate(terminals or ()):
+        if slot in skip or not path:
+            # An empty entry would resolve to a *relative* config\accounts.dat,
+            # i.e. whatever happens to be in the current directory.
+            continue
+        account = slot_account_file(path)
+        if account is None or not account.is_file() or _file_size(account) <= 0:
+            continue
+        try:
+            when = account.stat().st_mtime
+        except OSError:
+            continue
+        if when <= newest_at:
+            continue
+        newest, newest_at = path, when
+    if newest is None:
+        return False
+    return publish_hand_login(newest)
+
+
+def adopt_login(terminal):
+    """Give a folder the host's authenticated account file before it starts.
+
+    A folder is skipped when its own file is newer than the host's: that is a
+    login a person made in it after the shared one was written, and it must win.
+    The seed is written too, because the seed is what a failed attempt restores
+    and an old seed would put the wizard back on the first retry.
+    """
+    # A slot that has never been started has no `accounts.dat` to prove it is
+    # portable, which is exactly the folder that needs this most; `MT5_PORTABLE`
+    # says it outright for the whole fleet.
+    if not terminal or not (looks_portable(terminal) or MT5_PORTABLE):
+        return False
+    account = slot_account_file(terminal)
+    store = accounts_store_file()
+    if not store.is_file() or _file_size(store) <= 0 or not account.parent.is_dir():
+        return False
+    if terminal_running(terminal):
+        return False
+    try:
+        data = store.read_bytes()
+        if account.is_file():
+            if account.read_bytes() == data:
+                return False
+            if account.stat().st_mtime > store.stat().st_mtime:
+                return False
+        for target in (account, slot_seed_file(terminal)):
+            staging = target.with_name(target.name + ".new")
+            staging.write_bytes(data)
+            os.replace(staging, target)
+    except OSError as error:
+        print(
+            f"  [warn] could not give {account.parent.parent.name} the host's "
+            f"login: {error}",
+            flush=True,
+        )
+        return False
+    print(
+        f"  [logins] {account.parent.parent.name} took the host's saved login "
+        f"({_file_size(account)} bytes)",
+        flush=True,
+    )
+    return True
 
 
 def servers_store_file():
@@ -2421,6 +3095,9 @@ def adopt_hand_login(terminal):
         "to fall back to",
         flush=True,
     )
+    # That file came from a person logging in, which is the one login MT5 will
+    # not take from a program; it belongs to every slot, not just this one.
+    publish_hand_login(terminal)
     return True
 
 
@@ -2448,6 +3125,10 @@ def reset_slot(terminal):
         )
         return False
     account, seed = slot_account_file(terminal), slot_seed_file(terminal)
+    # Before the seed goes back over it: this is the last moment the file that
+    # just logged in exists on disk, and it is what a folder that has never
+    # authenticated needs.
+    publish_login(terminal)
     if not seed.exists():
         return True
     try:
@@ -2525,10 +3206,15 @@ def open_session(row, terminal=None, reuse_running=False):
             else:
                 print(f"  closing the terminal already running from {path}")
                 if stop_terminal_process(path):
-                    # It has just flushed its account file on exit, and that file
-                    # is the state this folder can still log in from. The
-                    # fallback must not stay at the pre-run snapshot and undo a
-                    # working login.
+                    # The file it just flushed is the host's best evidence of a
+                    # login MT5 will take, so keep it for folders that have
+                    # never authenticated. Before the seed is refreshed below,
+                    # or the two copies are identical and there is nothing to
+                    # publish.
+                    publish_login(path)
+                    # That file is also the state this folder can still log in
+                    # from, so the fallback must not stay at the pre-run
+                    # snapshot and undo a working login.
                     refresh_slot_seed(path)
                     # Its server list is whole now too, so what this folder
                     # learned goes to the host and the host's comes back.
@@ -2539,6 +3225,10 @@ def open_session(row, terminal=None, reuse_running=False):
             # login MT5 insists on. Take it before any reset can put the older
             # seed back over it.
             adopt_hand_login(path)
+            # A folder that has never logged in boots MT5's wizard and answers
+            # `IPC timeout` to everything until it has: start it from a login
+            # that already worked somewhere, so it never meets that wizard.
+            adopt_login(path)
             # And before it starts: a broker whose servers are in no file here
             # cannot be resolved, for any account, on any slot. One folder that
             # has learned it is enough for the rest of the fleet from now on.
@@ -2564,6 +3254,7 @@ def open_session(row, terminal=None, reuse_running=False):
                     # not the same credential, so make ours the one in force
                     # before calling it connected.
                     if adopt_credential_session(path, login, password, server):
+                        note_slot_login(path)
                         warn_if_no_algo_trading(path)
                         return path or ""
                     error = mt5.last_error()
@@ -2578,6 +3269,7 @@ def open_session(row, terminal=None, reuse_running=False):
                     if terminal and path and login_via_command_line(
                         path, login, password, server, portable=bool(portable)
                     ):
+                        note_slot_login(path)
                         warn_if_no_algo_trading(path)
                         return path or ""
                     attempts.append(
@@ -2590,6 +3282,7 @@ def open_session(row, terminal=None, reuse_running=False):
                     stop_terminal_process(path)
                     break
                 if switch_account(login, password, server):
+                    note_slot_login(path)
                     warn_if_no_algo_trading(path)
                     return path or ""
                 error = mt5.last_error()
@@ -2640,14 +3333,49 @@ def open_session(row, terminal=None, reuse_running=False):
             if not any(hint in str(error) for hint in retryable):
                 break
             # The slot is sitting on MT5's own Login dialog (a saved account that
-            # stopped authorising), so the pipe is never free. Starting the
-            # terminal with the credentials answers what a person would otherwise
-            # have to type, and a portable slot keeps that login for next time.
-            if terminal and path and attempt == 0 and "IPC timeout" in str(error):
+            # stopped authorising), so the pipe is never free.
+            if terminal and path:
+                # The failure this host kept producing: the folder is sitting on
+                # MT5's own Login box, which owns its IPC pipe, so nothing can
+                # attach. Type the account into that box, exactly as the person
+                # watching would, and attach to the session it opens.
+                if fill_login_dialog(path, login, password, server):
+                    if attach_to_signed_in_terminal(path, login, portable):
+                        note_slot_login(path)
+                        warn_if_no_algo_trading(path)
+                        return path or ""
+                    # The box went away, so MT5 accepted the details, but the
+                    # account it signed in is not this one. Starting the
+                    # terminal again would meet itself, and the session it holds
+                    # is the wrong account: close it and let the folder retire.
+                    # Not necessarily another account: the box closes when the
+                    # broker accepts the details, and a slow authorisation can
+                    # outlast the wait. Say what was seen rather than guess.
+                    attempts.append(
+                        (
+                            path,
+                            "signed in from its login box, but no program session for "
+                            f"account {login} answered; it may be another account",
+                        )
+                    )
+                    stop_terminal_process(path)
+                    break
+                # No box to type into, or MT5 refused what it was given.
+                # Starting the terminal with the credentials on its command line
+                # is the next answer MT5 accepts, and a portable slot keeps that
+                # login for next time.
                 if login_via_command_line(
                     path, login, password, server, portable=bool(portable)
                 ):
+                    note_slot_login(path)
                     return path
+            # Neither an attach nor a start with the account answered: the
+            # folder is parked on a window no program can get past. Leaving it
+            # running is what kept that slot answering `IPC timeout` for every
+            # account that followed, so close it here rather than in the reset
+            # that runs later, and let the failure retire this folder.
+            if path and terminal_running(path):
+                stop_terminal_process(path)
 
     tried = "; ".join(f"{where} -> {why}" for where, why in attempts)
     raise RuntimeError(
@@ -2993,9 +3721,14 @@ def sync_one(row, terminal=None):
         # once a read comes back.
         if not terminal_session_lost():
             mark(user_id, "connected", attempt_at=row.get("last_attempt_at"))
-            # The only honest evidence this host has about a broker: the login
-            # worked here. `startup_broker_check` reports exactly this.
-            record_server_outcome(row.get("server"), "ok", row.get("broker_name"))
+        # The only honest evidence this host has about a broker: the login worked
+        # here. `startup_broker_check` reports exactly this. Outside the guard on
+        # purpose: `open_session` already waited for a live link to the trade
+        # server, and `terminal_info()` reports `connected=False` for a moment
+        # after the switch it just made. Recording only inside the guard meant a
+        # working login left no `broker-servers.json` at all - the host had no
+        # record of the one broker it had just proved.
+        record_server_outcome(row.get("server"), "ok", row.get("broker_name"))
         synced = read_closed(row)
         # The session is still open, so this is the moment the stop can be
         # enforced for an account that is about to have its terminal closed.
@@ -3145,14 +3878,17 @@ def account_withdrawn(user_id):
     return state is not None and state.get("status") == "disconnected"
 
 
-def watch(row, terminal=None, contended=True, should_yield=None):
+def watch(row, terminal=None, contended=True, should_yield=None, progress=None):
     """
     Stay logged in and journal a close within `WATCH_SECONDS`.
 
     `contended` is the sequential mode's problem: one terminal, one session, so
     the watch must hand the terminal back when another account is waiting. A
-    fleet slot owns its terminal outright and passes False, so it only stops
-    when this account is no longer connected.
+    fleet slot owns its terminal outright and passes False, so only a Disconnect
+    in the app or a plan that no longer covers syncing ends its watch: a lost
+    link, an unreadable row and a failed push are retried in place with the
+    session still open, and `progress` is called every tick so the scheduler can
+    tell that long watch apart from a worker that never reported.
     """
     user_id = row["user_id"]
     active_terminal = terminal
@@ -3231,106 +3967,149 @@ def watch(row, terminal=None, contended=True, should_yield=None):
         )
         while True:
             time.sleep(WATCH_SECONDS)
-            enforce_lock(row)
-            tick = datetime.now(timezone.utc)
-            recent = deals_between(tick - WATCH_WINDOW, tick, offset) or []
-            candidates = {
-                deal.position_id
-                for deal in recent
-                if deal.position_id and deal.entry in (1, 2, 3)
-            } - seen
+            if progress is not None:
+                progress()
+            # Trades this tick has tried to push. A push the ingest did not
+            # answer leaves them here so the next tick sends them again instead
+            # of treating them as journaled and waiting for the catch-up read.
+            pending = set()
+            try:
+                enforce_lock(row)
+                tick = datetime.now(timezone.utc)
+                recent = deals_between(tick - WATCH_WINDOW, tick, offset) or []
+                candidates = {
+                    deal.position_id
+                    for deal in recent
+                    if deal.position_id and deal.entry in (1, 2, 3)
+                } - seen
 
-            fresh = []
-            for position_id in candidates:
-                trade = build_trade(position_id, offset)
-                if not trade:
-                    continue  # partial close; retry on the next tick
-                fresh.append(trade)
-                seen.add(position_id)
+                fresh = []
+                for position_id in candidates:
+                    trade = build_trade(position_id, offset)
+                    if not trade:
+                        continue  # partial close; retry on the next tick
+                    fresh.append(trade)
+                    seen.add(position_id)
 
-            if fresh:
-                fresh.sort(key=lambda item: item["close_time"])
-                stored = push_for_row(row, fresh)
-                if settled(stored):
-                    mark(
-                        user_id,
-                        "connected",
-                        error="",
-                        synced_at=tick.isoformat(),
-                        attempt_at=row.get("last_attempt_at"),
-                    )
-                for trade in fresh:
-                    print(
-                        f"  {user_id[:8]}… closed {trade['symbol']} "
-                        f"{trade['lot_size']} -> {trade['pnl']}"
-                    )
-                # The close that breaches the stop is journaled above, so the
-                # lock acts in the same tick rather than up to a poll later.
-                enforce_lock(row, force=True)
-
-            # A close the tick loop could not see is still a close. This is the
-            # second chance that keeps a gap from waiting for a customer to
-            # notice it and press Reconnect.
-            if RECONCILE_SECONDS and time.monotonic() - last_reconcile >= RECONCILE_SECONDS:
-                last_reconcile = time.monotonic()
-                try:
-                    reconcile(row)
-                except Exception as error:  # noqa: BLE001 - the watch must survive it
-                    print(f"  [warn] catch-up read failed: {error}", flush=True)
-
-            if time.monotonic() - last_status >= status_seconds:
-                last_status = time.monotonic()
-                # The account may have been disconnected, or disconnected and
-                # reconnected, while this session was open. Both show up as a
-                # status that is no longer `connected`, and both have to let go
-                # of the terminal: it has one session, and the new login needs it.
-                # A dropped login has to be noticed here: the row still says
-                # `connected`, so the app would otherwise show a live account
-                # that silently journals nothing.
-                if terminal_session_lost():
-                    print(f"  {user_id[:8]}… terminal lost its session; logging back in")
-                    if not relogin(row):
+                if fresh:
+                    fresh.sort(key=lambda item: item["close_time"])
+                    pending = {trade["position_id"] for trade in fresh}
+                    stored = push_for_row(row, fresh)
+                    pending = set()
+                    if settled(stored):
+                        mark(
+                            user_id,
+                            "connected",
+                            error="",
+                            synced_at=tick.isoformat(),
+                            attempt_at=row.get("last_attempt_at"),
+                        )
+                    for trade in fresh:
                         print(
-                            f"  {user_id[:8]}… could not log back in; releasing "
-                            "the terminal for a clean start"
+                            f"  {user_id[:8]}… closed {trade['symbol']} "
+                            f"{trade['lot_size']} -> {trade['pnl']}"
+                        )
+                    # The close that breaches the stop is journaled above, so the
+                    # lock acts in the same tick rather than up to a poll later.
+                    enforce_lock(row, force=True)
+
+                # A close the tick loop could not see is still a close. This is
+                # the second chance that keeps a gap from waiting for a customer
+                # to notice it and press Reconnect.
+                if RECONCILE_SECONDS and time.monotonic() - last_reconcile >= RECONCILE_SECONDS:
+                    last_reconcile = time.monotonic()
+                    try:
+                        reconcile(row)
+                    except Exception as error:  # noqa: BLE001 - the watch must survive it
+                        print(f"  [warn] catch-up read failed: {error}", flush=True)
+
+                if time.monotonic() - last_status >= status_seconds:
+                    last_status = time.monotonic()
+                    # The account may have been disconnected, or disconnected and
+                    # reconnected, while this session was open. Both show up as a
+                    # status that is no longer `connected`, and both have to let
+                    # go of the terminal: it has one session, and the new login
+                    # needs it. A dropped login has to be noticed here: the row
+                    # still says `connected`, so the app would otherwise show a
+                    # live account that silently journals nothing.
+                    if terminal_session_lost():
+                        print(
+                            f"  {user_id[:8]}… terminal lost its session; "
+                            "logging back in"
+                        )
+                        if not relogin(row):
+                            # A broker restart, a dropped connection or a weekend
+                            # gap takes the link away, not the account. Releasing
+                            # the slot here turned a few seconds of lost network
+                            # into a lost session, a terminal restart and closes
+                            # that waited for the next claim; the login is simply
+                            # retried on the next status tick. A session that
+                            # never comes back is still bounded by the
+                            # scheduler's stalled-slot timeout.
+                            print(
+                                f"  {user_id[:8]}… could not log back in yet; "
+                                "keeping the terminal and retrying",
+                                flush=True,
+                            )
+                    state = connection_state(user_id)
+                    if contended:
+                        try:
+                            claimed = claim()
+                        except requests.RequestException:
+                            claimed = []
+                        release = must_release(
+                            user_id,
+                            state,
+                            claimed,
+                            row.get("last_attempt_at"),
+                        )
+                        reason = " or work is waiting"
+                    else:
+                        # An unreadable row is not a disconnect. A Supabase blip
+                        # used to end the watch, drop the session and hand the
+                        # slot to the next account, so a few seconds without an
+                        # answer cost the customer the session that was
+                        # journaling their closes. The row is asked again on the
+                        # next tick; a real outage still fails the read and the
+                        # push, and that is what releases the terminal then.
+                        release = state is not None and (
+                            state.get("status") != "connected"
+                            or connection_attempt_changed(row, state)
+                        )
+                        reason = ""
+                    if release:
+                        current_status = (state or {}).get("status")
+                        disconnected = current_status == "disconnected"
+                        print(
+                            f"  {user_id[:8]}… connection is "
+                            f"{current_status or 'gone'}"
+                            f"{reason}; releasing the terminal"
+                        )
+                        return disconnected
+                    # Fleet only: an account with no terminal to go to. This one
+                    # is only "first" by luck of the queue, so let it take a
+                    # turn.
+                    if should_yield is not None and should_yield():
+                        print(
+                            f"  {user_id[:8]}… another account is waiting; "
+                            "yielding the terminal"
                         )
                         return
-                state = connection_state(user_id)
-                if contended:
-                    try:
-                        claimed = claim()
-                    except requests.RequestException:
-                        claimed = []
-                    release = must_release(
-                        user_id,
-                        state,
-                        claimed,
-                        row.get("last_attempt_at"),
-                    )
-                    reason = " or work is waiting"
-                else:
-                    release = (
-                        state is None
-                        or state.get("status") != "connected"
-                        or connection_attempt_changed(row, state)
-                    )
-                    reason = ""
-                if release:
-                    current_status = (state or {}).get("status")
-                    disconnected = current_status == "disconnected"
-                    print(
-                        f"  {user_id[:8]}… connection is {current_status or 'gone'}"
-                        f"{reason}; releasing the terminal"
-                    )
-                    return disconnected
-                # Fleet only: an account with no terminal to go to. This one is
-                # only "first" by luck of the queue, so let it take a turn.
-                if should_yield is not None and should_yield():
-                    print(
-                        f"  {user_id[:8]}… another account is waiting; "
-                        "yielding the terminal"
-                    )
-                    return
+            except Exception as error:  # noqa: BLE001
+                # Only two things take a slot away from an account: a Disconnect
+                # in the app, and a plan that no longer covers syncing. Everything
+                # else - the broker restarting, the host's own network dropping, a
+                # Supabase blip, a push the ingest did not answer - is retried on
+                # the next tick with the session still open. Handing the terminal
+                # back for those is what made a network hiccup look like the
+                # customer leaving.
+                if is_lapse(error) or is_wrong_password(error):
+                    raise
+                seen.difference_update(pending)
+                print(
+                    f"  [warn] {user_id[:8]}… {error}; keeping the session",
+                    flush=True,
+                )
     finally:
         mt5.shutdown()
         if disconnected:
@@ -3523,15 +4302,73 @@ def retire_folder_after_failure(done, free, folder_bad, attempted, terminals=())
         return None
     where = terminals[slot] if 0 <= slot < len(terminals) else f"slot {slot}"
     if slot not in folder_bad:
-        folder_bad[slot] = time.monotonic()
+        folder_bad[slot] = time.time()
         if slot in free:
             free.remove(slot)
         print(
             f"  [warn] {where} cannot log in ({str(error)[:160]}); that folder "
             "stays out of the rotation until it has been logged in once by hand"
         )
+        save_folder_bad(folder_bad)
     attempted.setdefault(done["row"]["user_id"], set()).add(slot)
     return next_slot_for_retry(done["row"]["user_id"], free, folder_bad, attempted)
+
+
+def folder_state_file():
+    """Where the folders that cannot log in are remembered across a restart.
+
+    Next to the shared login file, because both are host state: `accounts.dat`
+    is what makes a folder log in, this is what says it cannot.
+    """
+    override = os.environ.get("MT5_FOLDER_STATE")
+    if override:
+        return Path(override)
+    return Path(ACCOUNTS_STORE).parent / "folders-out.json"
+
+
+def load_folder_bad(terminals=()):
+    """Folders retired before this process started, still inside their window.
+
+    The list lived only in memory, and restarting the supervisor is exactly what
+    an operator does when the fleet looks stuck - which put every refused folder
+    straight back in the rotation and spent the next account's attempts on it
+    again. Only entries younger than `FOLDER_RETRY_SECONDS` and belonging to a
+    slot that still exists are returned.
+    """
+    try:
+        saved = json.loads(folder_state_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(saved, dict):
+        return {}
+    now = time.time()
+    bad = {}
+    for key, when in saved.items():
+        try:
+            slot, since = int(key), float(when)
+        except (TypeError, ValueError):
+            continue
+        if slot < 0 or (terminals and slot >= len(terminals)):
+            continue
+        if not 0 <= now - since < FOLDER_RETRY_SECONDS:
+            continue
+        bad[slot] = since
+    return bad
+
+
+def save_folder_bad(folder_bad):
+    """Write the retired folders down, so a restart does not re-arm them."""
+    path = folder_state_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staging = path.with_name(path.name + ".new")
+        staging.write_text(
+            json.dumps({str(slot): when for slot, when in folder_bad.items()}),
+            encoding="utf-8",
+        )
+        os.replace(staging, path)
+    except OSError as error:
+        print(f"  [warn] could not write {path}: {error}", flush=True)
 
 
 def acquire_instance_lock(path=None):
@@ -3595,7 +4432,7 @@ def enqueue_slot_job(slot, row, job_queues):
     job_queues[slot].put((row["user_id"], row))
 
 
-def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None):
+def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None, beat=None):
     """One terminal, one account at a time, in its own process.
 
     A process rather than a thread because the MetaTrader5 package keeps one IPC
@@ -3627,6 +4464,19 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None):
             flush=True,
         )
 
+        def progress():
+            """Tell the scheduler this slot is still working on its account.
+
+            A watch holds its account for hours by design, so how long ago the
+            slot was handed the account says nothing about whether it is wedged;
+            the scheduler restarted healthy sessions for that reason. This is
+            the tick it watches instead.
+            """
+            if beat is not None:
+                beat[slot] = time.monotonic()
+
+        progress()
+
         def should_yield():
             """True once holding this account is keeping another one waiting."""
             if waiting is None or waiting.value <= 0:
@@ -3637,7 +4487,13 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None):
             sync_one(row, terminal)
             if WATCH_SECONDS > 0:
                 withdrawn = (
-                    watch(row, terminal, contended=False, should_yield=should_yield)
+                    watch(
+                        row,
+                        terminal,
+                        contended=False,
+                        should_yield=should_yield,
+                        progress=progress,
+                    )
                     is True
                 )
             else:
@@ -3660,6 +4516,9 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None):
         finally:
             mt5.shutdown()
         quarantined = False
+        if error:
+            # Its account file is now MT5's record of a failure, not of a login.
+            forget_slot_login(terminal)
         if error or withdrawn:
             # A failed attempt or an explicit app disconnect must not leave the
             # previous account attached to a fleet folder. Stop it and restore
@@ -3693,6 +4552,16 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None):
                 "withdrawn": withdrawn,
             }
         )
+
+
+def free_slots(size, folder_bad=()):
+    """Every slot starts free except the folders that refused a login.
+
+    The retired list is remembered across restarts so a bad folder cannot take
+    the first account after a deploy, which is exactly when an operator restarts
+    the supervisor.
+    """
+    return [slot for slot in range(size) if slot not in folder_bad]
 
 
 def fleet_summary(size, free, busy, forfeited, quarantined):
@@ -3741,6 +4610,9 @@ def run_fleet():
     # How many accounts are waiting for a terminal right now. Shared, because it
     # is the slots that have to decide to give one back.
     waiting = mp.Value("i", 0)
+    # When each slot last showed progress, so a healthy watch is not mistaken
+    # for a worker that never reported (see `progress` in `fleet_worker`).
+    beat = mp.Array("d", [time.monotonic() for _ in range(size)])
 
     def spawn(slot):
         process = mp.Process(
@@ -3752,6 +4624,7 @@ def run_fleet():
                 results,
                 waiting,
                 str(Path(__file__).with_name(f"fleet-slot-{slot}.log")),
+                beat,
             ),
             name=f"mt5-slot-{slot}",
             daemon=True,
@@ -3762,7 +4635,6 @@ def run_fleet():
     workers = [spawn(slot) for slot in range(size)]
     print(f"fleet: {size} terminal(s) held open, one account each", flush=True)
 
-    free = list(range(size))
     busy = {}
     # When each busy slot was handed its account, and that account's row, so a
     # worker that never reports can be timed out and its customer told.
@@ -3775,7 +4647,22 @@ def run_fleet():
     # Slots whose folder refused every login, and when that happened. A folder in
     # this state needs one hand login; until it gets one, handing it accounts only
     # spends their attempts and their cooldown.
-    folder_bad = {}
+    folder_bad = load_folder_bad(terminals)
+    # A login made by hand while this was not running is the one MT5 insists on
+    # for a folder that has never authenticated. Publishing the newest one before
+    # any account is claimed is what makes that login fleet-wide across a
+    # restart, instead of only after that slot happens to finish a session. A
+    # retired folder is skipped: its file is the attempt that failed.
+    publish_newest_hand_login(terminals, skip=set(folder_bad))
+    # A folder that refused every login before this restart must not be first in
+    # line for the next account: that is the whole point of remembering it.
+    free = free_slots(size, folder_bad)
+    if folder_bad:
+        print(
+            f"  [fleet] {len(folder_bad)} slot(s) still out of the rotation: "
+            "their folder has not logged in since it was retired",
+            flush=True,
+        )
     # Which slots this account has already been refused by in its current round.
     attempted = {}
     # Slots whose account disconnected on purpose and left the terminal behind.
@@ -3791,16 +4678,21 @@ def run_fleet():
                 if slot not in free:
                     free.append(slot)
             now = time.monotonic()
+            wall = time.time()
+            expired = False
             for slot, since in list(folder_bad.items()):
-                if now - since < FOLDER_RETRY_SECONDS:
+                if wall - since < FOLDER_RETRY_SECONDS:
                     continue
                 del folder_bad[slot]
+                expired = True
                 print(
                     f"  slot {slot} gets another try: its folder has been out of "
                     f"the rotation for {FOLDER_RETRY_SECONDS // 60} minutes"
                 )
                 if slot not in free and slot not in quarantined:
                     free.append(slot)
+            if expired:
+                save_folder_bad(folder_bad)
             while True:
                 try:
                     done = results.get_nowait()
@@ -3811,6 +4703,15 @@ def run_fleet():
                 held_row.pop(done["slot"], None)
                 error = done["error"]
                 user_id = done["row"]["user_id"]
+                if not error and folder_bad.pop(done["slot"], None):
+                    # It logged in, which is the hand login that was missing: it
+                    # takes accounts again now instead of waiting out the window.
+                    save_folder_bad(folder_bad)
+                    print(
+                        f"  slot {done['slot']} logged in again, so it is back "
+                        "in the rotation",
+                        flush=True,
+                    )
                 if done.get("quarantined"):
                     quarantined.add(done["slot"])
                     print(
@@ -3850,7 +4751,13 @@ def run_fleet():
             # account would be stuck `connecting` and its terminal unused for as
             # long as the supervisor runs.
             now = time.monotonic()
-            for slot in stalled_slots(assigned_at, now):
+            for slot in stalled_slots(
+                {
+                    slot: max(since, beat[slot])
+                    for slot, since in assigned_at.items()
+                },
+                now,
+            ):
                 user_id = busy.pop(slot, None)
                 row = held_row.pop(slot, None) or {"user_id": user_id}
                 assigned_at.pop(slot, None)
@@ -3920,8 +4827,13 @@ def run_fleet():
             waiting.value = sum(1 for row in rows if row["user_id"] not in assigned)
             # Said once per change, not every cycle: a fleet with a forfeited or
             # quarantined slot is not broken, but it is running short, and that
-            # should be visible without reading every slot's log.
-            counts = (len(forfeited), len(quarantined))
+            # should be visible without reading every slot's log. Occupancy is
+            # part of that change: tracking only forfeited/quarantined printed
+            # "14 free, 0 in use" once at startup and then never again, so the
+            # one line anyone reads to find a free slot described the fleet as
+            # it was hours earlier - every slot free while one was serving an
+            # account.
+            counts = (len(free), len(busy), len(forfeited), len(quarantined))
             if counts != reported:
                 reported = counts
                 print(

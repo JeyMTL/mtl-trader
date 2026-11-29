@@ -16,6 +16,7 @@ import queue
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 import zlib
@@ -50,12 +51,26 @@ sup.SERVERS_STORE = str(Path(tempfile.mkdtemp(prefix="mt5-servers-")) / "servers
 _real_report_event = sup.report_event
 
 
+_module_state = None
+
+
 def setUpModule():
+    global _module_state
     sup.report_event = lambda *args, **kwargs: True
+    # The shared login and the retired-folder list default to the supervisor's
+    # own directory. Point both at a temp dir so a test run cannot leave
+    # `accounts.dat` or `folders-out.json` in the repository.
+    _module_state = tempfile.TemporaryDirectory()
+    sup.ACCOUNTS_STORE = os.path.join(_module_state.name, "accounts.dat")
+    os.environ["MT5_FOLDER_STATE"] = os.path.join(
+        _module_state.name, "folders-out.json"
+    )
 
 
 def tearDownModule():
     sup.report_event = _real_report_event
+    _module_state.cleanup()
+    os.environ.pop("MT5_FOLDER_STATE", None)
 
 
 def base64_key():
@@ -1138,6 +1153,111 @@ class AccountZeroLoginTests(unittest.TestCase):
         self.assertEqual(self.closed, ["C:/fleet/slot-1/terminal64.exe"])
 
 
+class LoginBoxFallbackTests(unittest.TestCase):
+    """A fleet slot parked on MT5's own Login box: the box is filled, not just
+    reported.
+
+    That window owns the folder's IPC pipe, so every program login answers an
+    IPC error until somebody types the account into it. These pin when the
+    supervisor decides to type, which is the difference between one attempt
+    that signs in and a folder retired for the cycle.
+    """
+
+    def setUp(self):
+        self.path = r"C:\MT5-Fleet\slot-01\terminal64.exe"
+        names = (
+            "mt5",
+            "decrypt_credential",
+            "warn_if_never_authenticated",
+            "warn_if_no_algo_trading",
+            "stop_terminal_process",
+            "terminal_running",
+            "initialize_terminal",
+            "adopt_hand_login",
+            "adopt_login",
+            "share_servers",
+            "login_via_command_line",
+            "fill_login_dialog",
+            "attach_to_signed_in_terminal",
+            "note_slot_login",
+        )
+        self.saved = {name: getattr(sup, name) for name in names}
+        self.addCleanup(
+            lambda: [setattr(sup, name, value) for name, value in self.saved.items()]
+        )
+        self.error = (-10001, "IPC send failed")
+        sup.mt5 = types.SimpleNamespace(
+            initialize=lambda *a, **k: False,
+            shutdown=lambda: True,
+            last_error=lambda: self.error,
+            account_info=lambda: None,
+        )
+        sup.decrypt_credential = lambda blob: "secret"
+        sup.warn_if_never_authenticated = lambda *a, **k: None
+        sup.warn_if_no_algo_trading = lambda path: None
+        sup.stop_terminal_process = lambda path: True
+        sup.terminal_running = lambda path: False
+        sup.initialize_terminal = lambda session, path=None, portable=None: False
+        sup.adopt_hand_login = lambda *a, **k: None
+        sup.adopt_login = lambda *a, **k: None
+        sup.share_servers = lambda *a, **k: None
+        sup.note_slot_login = lambda *a, **k: None
+        sup.login_via_command_line = lambda *a, **k: False
+        self.fill = sup.fill_login_dialog = mock.Mock(return_value=False)
+        self.attach = sup.attach_to_signed_in_terminal = mock.Mock(return_value=False)
+
+    def row(self):
+        return {
+            "user_id": "u1",
+            "broker_name": "XM Global",
+            "server": "XMGlobal-MT5 9",
+            "account_login": 337339457,
+            "credential_cipher": "v1:x:y:z",
+        }
+
+    def open(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return sup.open_session(self.row(), self.path)
+
+    def test_an_ipc_send_failure_also_fills_the_box(self):
+        # Not only the literal "IPC timeout": a refused write or a failed process
+        # create means the terminal never reached the network either, and the
+        # Login box is the same cause.
+        self.fill.return_value = True
+        self.attach.return_value = True
+
+        self.assertEqual(self.open(), self.path)
+
+        self.assertEqual(self.fill.call_count, 1)
+        self.assertEqual(self.fill.call_args[0][:3], (self.path, 337339457, "secret"))
+
+    def test_a_failure_that_is_not_the_terminal_never_touches_the_box(self):
+        self.error = (-2, "no connection to the server")
+
+        with self.assertRaises(RuntimeError):
+            self.open()
+
+        self.assertEqual(self.fill.call_count, 0)
+
+    def test_the_second_start_tries_the_box_again(self):
+        # The retry after a cold start is a new terminal, and it can land on the
+        # same Login box; giving up there retired a folder the box could open.
+        self.fill.side_effect = [False, True]
+        self.attach.return_value = True
+
+        self.assertEqual(self.open(), self.path)
+
+        self.assertEqual(self.fill.call_count, 2)
+
+    def test_a_signed_in_box_that_never_answers_is_not_called_another_account(self):
+        self.fill.return_value = True
+
+        with self.assertRaises(RuntimeError) as raised:
+            self.open()
+
+        self.assertIn("may be another account", str(raised.exception))
+
+
 class RetiredInstallTests(unittest.TestCase):
     def test_the_folder_the_updater_renamed_is_recognised(self):
         self.assertTrue(sup.is_retired_install("MetaTrader 5.old6324"))
@@ -1491,6 +1611,220 @@ class ManualDisconnectTests(unittest.TestCase):
         # CYCLE_SECONDS would need before the slot came back to the pool.
         self.assertEqual(len(ticks), 5)
 
+    def test_a_fleet_slot_keeps_its_session_through_an_unreadable_row(self):
+        # A Supabase blip answered None, which used to read as "not connected":
+        # the watch returned, the slot was reset and the next account took it,
+        # so every account lost its live session to a few seconds of network.
+        saved = {
+            name: getattr(sup, name)
+            for name in (
+                "open_session",
+                "server_offset",
+                "position_trades",
+                "enforce_lock",
+                "deals_between",
+                "terminal_session_lost",
+                "connection_state",
+                "stop_terminal_process",
+                "forget_terminal",
+                "mt5",
+                "WATCH_SECONDS",
+                "CYCLE_SECONDS",
+                "RECONCILE_SECONDS",
+                "FLEET_STATUS_SECONDS",
+            )
+        }
+        self.addCleanup(
+            lambda: [setattr(sup, name, value) for name, value in saved.items()]
+        )
+        terminal = "C:/fleet/slot-7/terminal64.exe"
+        states = iter([None, None, {"status": "disconnected"}])
+        ticks = []
+        clock = [0.0]
+        sup.open_session = lambda *args, **kwargs: terminal
+        sup.server_offset = lambda row: 0
+        sup.position_trades = lambda *args, **kwargs: []
+        sup.enforce_lock = lambda *args, **kwargs: None
+        sup.deals_between = lambda *args, **kwargs: []
+        sup.terminal_session_lost = lambda: False
+        sup.connection_state = lambda user_id: next(states)
+        sup.stop_terminal_process = lambda path: True
+        sup.forget_terminal = lambda key: None
+        sup.mt5 = types.SimpleNamespace(shutdown=lambda: None)
+        sup.WATCH_SECONDS = 1
+        sup.CYCLE_SECONDS = 60
+        sup.RECONCILE_SECONDS = 0
+        sup.FLEET_STATUS_SECONDS = 5
+
+        def sleep(seconds):
+            ticks.append(seconds)
+            clock[0] += seconds
+
+        with mock.patch.object(
+            sup.time, "monotonic", lambda: clock[0]
+        ), mock.patch.object(sup.time, "sleep", sleep):
+            withdrawn = sup.watch(
+                {"user_id": "u-blip", "server": "Broker-Live"},
+                terminal,
+                contended=False,
+            )
+
+        self.assertIs(withdrawn, True)
+        # Two status checks (ten one-second ticks), not one: the unreadable answer
+        # kept the session, and the real disconnect released it. One of the three
+        # answers feeds the pre-open check that runs before the loop.
+        self.assertEqual(len(ticks), 10)
+
+    def test_a_link_that_will_not_come_back_keeps_the_slot(self):
+        # The broker restarting or the host losing its network takes the link, not
+        # the account. Releasing the slot there is what turned a few seconds of
+        # lost network into a lost session and a terminal restart.
+        saved = {
+            name: getattr(sup, name)
+            for name in (
+                "open_session",
+                "server_offset",
+                "position_trades",
+                "enforce_lock",
+                "deals_between",
+                "terminal_session_lost",
+                "relogin",
+                "connection_state",
+                "stop_terminal_process",
+                "forget_terminal",
+                "mt5",
+                "WATCH_SECONDS",
+                "CYCLE_SECONDS",
+                "RECONCILE_SECONDS",
+                "FLEET_STATUS_SECONDS",
+            )
+        }
+        self.addCleanup(
+            lambda: [setattr(sup, name, value) for name, value in saved.items()]
+        )
+        terminal = "C:/fleet/slot-8/terminal64.exe"
+        states = iter([{"status": "connected"}, None, {"status": "disconnected"}])
+        relogins, ticks = [], []
+        clock = [0.0]
+        sup.open_session = lambda *args, **kwargs: terminal
+        sup.server_offset = lambda row: 0
+        sup.position_trades = lambda *args, **kwargs: []
+        sup.enforce_lock = lambda *args, **kwargs: None
+        sup.deals_between = lambda *args, **kwargs: []
+        sup.terminal_session_lost = lambda: True
+        sup.relogin = lambda row: relogins.append(row["user_id"]) or False
+        sup.connection_state = lambda user_id: next(states)
+        sup.stop_terminal_process = lambda path: True
+        sup.forget_terminal = lambda key: None
+        sup.mt5 = types.SimpleNamespace(shutdown=lambda: None)
+        sup.WATCH_SECONDS = 1
+        sup.CYCLE_SECONDS = 60
+        sup.RECONCILE_SECONDS = 0
+        sup.FLEET_STATUS_SECONDS = 5
+
+        def sleep(seconds):
+            ticks.append(seconds)
+            clock[0] += seconds
+
+        with mock.patch.object(
+            sup.time, "monotonic", lambda: clock[0]
+        ), mock.patch.object(sup.time, "sleep", sleep):
+            withdrawn = sup.watch(
+                {"user_id": "u-link", "server": "Broker-Live"},
+                terminal,
+                contended=False,
+            )
+
+        self.assertIs(withdrawn, True)
+        # Both status ticks tried to log back in and kept watching; the third
+        # read is the Disconnect that really ends the session.
+        self.assertEqual(relogins, ["u-link", "u-link"])
+        self.assertEqual(len(ticks), 10)
+
+    def test_a_push_the_ingest_did_not_answer_is_sent_again(self):
+        # The trade was already in `seen` when the push failed, so without this a
+        # close the ingest did not acknowledge waited for the five-minute
+        # catch-up read - or never arrived, if that is switched off.
+        saved = {
+            name: getattr(sup, name)
+            for name in (
+                "open_session",
+                "server_offset",
+                "position_trades",
+                "enforce_lock",
+                "deals_between",
+                "build_trade",
+                "push_for_row",
+                "settled",
+                "mark",
+                "terminal_session_lost",
+                "connection_state",
+                "stop_terminal_process",
+                "forget_terminal",
+                "mt5",
+                "WATCH_SECONDS",
+                "CYCLE_SECONDS",
+                "RECONCILE_SECONDS",
+                "FLEET_STATUS_SECONDS",
+            )
+        }
+        self.addCleanup(
+            lambda: [setattr(sup, name, value) for name, value in saved.items()]
+        )
+        terminal = "C:/fleet/slot-9/terminal64.exe"
+        states = iter([{"status": "connected"}, None, {"status": "disconnected"}])
+        attempts, ticks = [], []
+        clock = [0.0]
+
+        def push(row, trades):
+            attempts.append([trade["position_id"] for trade in trades])
+            if len(attempts) == 1:
+                raise RuntimeError("ingest did not answer")
+            return 1
+
+        sup.open_session = lambda *args, **kwargs: terminal
+        sup.server_offset = lambda row: 0
+        sup.position_trades = lambda *args, **kwargs: []
+        sup.enforce_lock = lambda *args, **kwargs: None
+        sup.deals_between = lambda *args, **kwargs: [
+            types.SimpleNamespace(position_id=41, entry=1)
+        ]
+        sup.build_trade = lambda position_id, offset: {
+            "position_id": position_id,
+            "symbol": "XAUUSD",
+            "lot_size": 0.1,
+            "pnl": 4.5,
+            "close_time": datetime.now(timezone.utc),
+        }
+        sup.push_for_row = push
+        sup.settled = lambda stored: True
+        sup.mark = lambda *args, **kwargs: None
+        sup.terminal_session_lost = lambda: False
+        sup.connection_state = lambda user_id: next(states)
+        sup.stop_terminal_process = lambda path: True
+        sup.forget_terminal = lambda key: None
+        sup.mt5 = types.SimpleNamespace(shutdown=lambda: None)
+        sup.WATCH_SECONDS = 1
+        sup.CYCLE_SECONDS = 60
+        sup.RECONCILE_SECONDS = 0
+        sup.FLEET_STATUS_SECONDS = 5
+
+        def sleep(seconds):
+            ticks.append(seconds)
+            clock[0] += seconds
+
+        with mock.patch.object(
+            sup.time, "monotonic", lambda: clock[0]
+        ), mock.patch.object(sup.time, "sleep", sleep):
+            sup.watch(
+                {"user_id": "u-push", "server": "Broker-Live"},
+                terminal,
+                contended=False,
+            )
+
+        # Sent again on the very next tick, not five minutes later.
+        self.assertEqual(attempts, [[41], [41]])
+
     def test_withdrawn_fleet_slot_is_reset_before_it_is_returned(self):
         jobs, results = queue.Queue(), queue.Queue()
         terminal = "C:/fleet/slot-1/terminal64.exe"
@@ -1645,6 +1979,606 @@ class ConnectionEventReportTests(unittest.TestCase):
         self.assertIs(result["withdrawn"], True)
 
 
+class SharedLoginTests(unittest.TestCase):
+    """One login MT5 accepted, handed to every slot before it starts.
+
+    The live host showed the failure this prevents: the account was re-claimed
+    onto a folder that had never held it, that folder opened MT5's own Login
+    window, and every program login answered `-10005 IPC timeout` while the
+    terminal looked logged in. A folder that boots from a file another folder
+    authenticated never meets that window.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        saved = {
+            name: getattr(sup, name)
+            for name in ("ACCOUNTS_STORE", "MT5_PORTABLE", "terminal_running")
+        }
+        self.addCleanup(
+            lambda: [setattr(sup, name, value) for name, value in saved.items()]
+        )
+        sup.ACCOUNTS_STORE = os.path.join(self.tmp.name, "host", "accounts.dat")
+        sup.MT5_PORTABLE = 1
+        sup.terminal_running = lambda path: False
+        sup._authenticated_slots.clear()
+        self.addCleanup(sup._authenticated_slots.clear)
+
+    def slot(self, name="slot-14", account=b"seed-demo", seed=b"seed-demo"):
+        root = Path(self.tmp.name) / name
+        (root / "config").mkdir(parents=True, exist_ok=True)
+        terminal = str(root / "terminal64.exe")
+        if account is not None:
+            (root / "config" / "accounts.dat").write_bytes(account)
+        if seed is not None:
+            (root / "config" / "accounts.dat.seed").write_bytes(seed)
+        return terminal
+
+    def test_a_login_that_worked_is_kept_for_the_other_slots(self):
+        terminal = self.slot(account=b"xm-investor-login")
+        sup.note_slot_login(terminal)
+
+        self.assertTrue(sup.publish_login(terminal))
+
+        store = Path(sup.ACCOUNTS_STORE)
+        self.assertEqual(store.read_bytes(), b"xm-investor-login")
+
+    def test_a_slot_that_never_logged_in_here_teaches_nothing(self):
+        terminal = self.slot(account=b"xm-investor-login")
+
+        self.assertFalse(sup.publish_login(terminal))
+        self.assertFalse(Path(sup.ACCOUNTS_STORE).exists())
+
+    def test_a_slot_whose_last_job_failed_teaches_nothing(self):
+        # MT5 saves the account it could not authorise, without the password:
+        # sharing that file boots every slot into the Login window.
+        terminal = self.slot(account=b"login-without-password")
+        sup.note_slot_login(terminal)
+        sup.forget_slot_login(terminal)
+
+        self.assertFalse(sup.publish_login(terminal))
+
+    def test_a_running_terminal_is_never_copied(self):
+        terminal = self.slot(account=b"xm-investor-login")
+        sup.note_slot_login(terminal)
+        sup.terminal_running = lambda path: True
+
+        self.assertFalse(sup.publish_login(terminal))
+
+    def test_a_folder_that_has_never_logged_in_takes_the_hosts_login(self):
+        terminal = self.slot(account=b"expired-demo", seed=b"expired-demo")
+        store = Path(sup.ACCOUNTS_STORE)
+        store.parent.mkdir(parents=True, exist_ok=True)
+        store.write_bytes(b"xm-investor-login")
+
+        self.assertTrue(sup.adopt_login(terminal))
+
+        config = Path(terminal).parent / "config"
+        self.assertEqual((config / "accounts.dat").read_bytes(), b"xm-investor-login")
+        self.assertEqual(
+            (config / "accounts.dat.seed").read_bytes(), b"xm-investor-login"
+        )
+
+    def test_a_hand_login_made_later_in_the_folder_wins(self):
+        terminal = self.slot(account=b"hand-login", seed=b"seed-demo")
+        store = Path(sup.ACCOUNTS_STORE)
+        store.parent.mkdir(parents=True, exist_ok=True)
+        store.write_bytes(b"xm-investor-login")
+        older = (Path(terminal).parent / "config" / "accounts.dat").stat().st_mtime - 60
+        os.utime(store, (older, older))
+
+        self.assertFalse(sup.adopt_login(terminal))
+        self.assertEqual(
+            (Path(terminal).parent / "config" / "accounts.dat").read_bytes(),
+            b"hand-login",
+        )
+
+    def test_a_hand_login_reaches_every_slot_without_the_spread_script(self):
+        # The runbook's one hand login used to teach the fleet only after that
+        # slot finished a session, or when somebody ran spread-slot-login.ps1.
+        terminal = self.slot(account=b"hand-login", seed=b"seed-demo")
+
+        self.assertTrue(sup.publish_hand_login(terminal))
+
+        self.assertEqual(Path(sup.ACCOUNTS_STORE).read_bytes(), b"hand-login")
+
+    def test_a_hand_login_the_store_already_has_is_not_rewritten(self):
+        terminal = self.slot(account=b"hand-login", seed=b"seed-demo")
+        store = Path(sup.ACCOUNTS_STORE)
+        store.parent.mkdir(parents=True, exist_ok=True)
+        store.write_bytes(b"hand-login")
+
+        self.assertFalse(sup.publish_hand_login(terminal))
+
+    def test_a_hand_login_in_a_running_folder_is_not_copied(self):
+        terminal = self.slot(account=b"hand-login", seed=b"seed-demo")
+        sup.terminal_running = lambda path: True
+
+        self.assertFalse(sup.publish_hand_login(terminal))
+        self.assertFalse(Path(sup.ACCOUNTS_STORE).exists())
+
+    def test_a_hand_login_found_mid_run_is_published_at_once(self):
+        terminal = self.slot(account=b"hand-login", seed=b"seed-demo")
+        config = Path(terminal).parent / "config"
+        now = time.time()
+        os.utime(config / "accounts.dat.seed", (now - 600, now - 600))
+        os.utime(config / "accounts.dat", (now, now))
+
+        self.assertTrue(sup.adopt_hand_login(terminal))
+
+        self.assertEqual(Path(sup.ACCOUNTS_STORE).read_bytes(), b"hand-login")
+
+    def test_the_newest_hand_login_on_the_host_is_taken_at_startup(self):
+        older = self.slot("slot-01", account=b"old-login", seed=b"seed-demo")
+        newer = self.slot("slot-02", account=b"new-login", seed=b"seed-demo")
+        store = Path(sup.ACCOUNTS_STORE)
+        store.parent.mkdir(parents=True, exist_ok=True)
+        store.write_bytes(b"seed-demo")
+        now = time.time()
+        os.utime(store, (now - 600, now - 600))
+        for path, when in ((older, now - 300), (newer, now)):
+            config = Path(path).parent / "config"
+            os.utime(config / "accounts.dat", (when, when))
+
+        self.assertTrue(sup.publish_newest_hand_login([older, newer]))
+
+        self.assertEqual(store.read_bytes(), b"new-login")
+
+    def test_a_retired_folder_is_never_taken_as_the_hosts_login(self):
+        # Its file is the attempt that failed, not a login that worked.
+        retired = self.slot("slot-01", account=b"failed-attempt", seed=b"seed-demo")
+        store = Path(sup.ACCOUNTS_STORE)
+        store.parent.mkdir(parents=True, exist_ok=True)
+        store.write_bytes(b"seed-demo")
+        now = time.time()
+        os.utime(store, (now - 600, now - 600))
+        config = Path(retired).parent / "config"
+        os.utime(config / "accounts.dat", (now, now))
+
+        self.assertFalse(sup.publish_newest_hand_login([retired], skip={0}))
+        self.assertEqual(store.read_bytes(), b"seed-demo")
+
+    def test_a_host_whose_slots_match_the_store_publishes_nothing(self):
+        terminal = self.slot(account=b"seed-demo", seed=b"seed-demo")
+        store = Path(sup.ACCOUNTS_STORE)
+        store.parent.mkdir(parents=True, exist_ok=True)
+        store.write_bytes(b"seed-demo")
+        now = time.time()
+        os.utime(store, (now - 600, now - 600))
+
+        self.assertFalse(sup.publish_newest_hand_login([terminal]))
+
+
+class LoginDialogTests(unittest.TestCase):
+    """Which window the supervisor is allowed to type a password into.
+
+    MT5's Login box appears when a folder boots an account that no longer
+    authorises, and that box owns the folder's IPC pipe: every program call
+    answers `IPC timeout` until somebody signs in. Filling it is the fail-safe,
+    but a password typed into the wrong control is worse than a failed sync, so
+    the choice is strict and this is where it is pinned down.
+    """
+
+    def window(self, title="Login", **fields):
+        login = fields.pop("login_text", "")
+        password = fields.pop("password_text", "")
+        return {
+            "hwnd": fields.pop("hwnd", 1),
+            "title": title,
+            "visible": fields.pop("visible", True),
+            "edits": fields.pop(
+                "edits",
+                [
+                    {"hwnd": 11, "top": 40, "left": 90, "text": login},
+                    {
+                        "hwnd": 12,
+                        "top": 70,
+                        "left": 90,
+                        "text": password,
+                        "password": True,
+                    },
+                ],
+            ),
+            "buttons": fields.pop(
+                "buttons", [{"hwnd": 13, "text": "Login", "visible": True}]
+            ),
+        }
+
+    def test_a_dialog_with_a_masked_field_is_the_login_box(self):
+        dialog = sup.pick_login_dialog([self.window()])
+
+        self.assertIsNotNone(dialog)
+        self.assertEqual(dialog["login"]["hwnd"], 11)
+        self.assertEqual(dialog["password"]["hwnd"], 12)
+        self.assertEqual(dialog["button"]["hwnd"], 13)
+
+    def test_a_window_without_a_masked_field_or_a_second_field_is_left_alone(self):
+        chart = self.window(
+            title="EURUSD,H1",
+            edits=[{"hwnd": 21, "top": 10, "left": 10, "text": ""}],
+            buttons=[],
+        )
+
+        self.assertIsNone(sup.pick_login_dialog([chart]))
+
+    def test_the_field_above_the_password_is_the_login(self):
+        dialog = sup.pick_login_dialog(
+            [
+                self.window(
+                    edits=[
+                        {"hwnd": 31, "top": 100, "left": 5, "text": "server"},
+                        {"hwnd": 32, "top": 40, "left": 5, "text": "337339457"},
+                        {
+                            "hwnd": 33,
+                            "top": 70,
+                            "left": 5,
+                            "text": "",
+                            "password": True,
+                        },
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(dialog["login"]["hwnd"], 32)
+        self.assertEqual(dialog["password"]["hwnd"], 33)
+
+    def test_the_login_button_wins_over_another_button_named_ok(self):
+        dialog = sup.pick_login_dialog(
+            [
+                self.window(
+                    buttons=[
+                        {"hwnd": 41, "text": "Cancel", "visible": True},
+                        {"hwnd": 42, "text": "OK", "visible": True},
+                        {"hwnd": 43, "text": "Login", "visible": True},
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(dialog["button"]["hwnd"], 43)
+
+    def test_a_box_that_names_the_account_is_preferred(self):
+        unnamed = self.window(hwnd=1, title="Login")
+        named = self.window(hwnd=2, title="337339457 - XMGlobal-MT5 9")
+
+        dialog = sup.pick_login_dialog([unnamed, named], login=337339457)
+
+        self.assertEqual(dialog["hwnd"], 2)
+
+    def test_a_hidden_window_is_never_filled(self):
+        self.assertIsNone(sup.pick_login_dialog([self.window(visible=False)]))
+
+    def test_no_windows_means_nothing_to_fill(self):
+        self.assertIsNone(sup.pick_login_dialog([]))
+
+    def test_a_box_without_a_button_still_reports_the_fields(self):
+        dialog = sup.pick_login_dialog([self.window(buttons=[])])
+
+        self.assertIsNone(dialog["button"])
+        self.assertEqual(dialog["login"]["hwnd"], 11)
+
+
+class SignedInAttachTests(unittest.TestCase):
+    """Attaching after MT5 signed in from its own Login box.
+
+    The box closes when the authorisation is accepted, but `initialize()` keeps
+    answering `IPC timeout` for a moment. A single attach would read that as
+    another failure, and the step after a failure starts a second instance in the
+    same folder and then closes the terminal that just logged in.
+    """
+
+    def setUp(self):
+        self.account = types.SimpleNamespace(login=337339457)
+        self.fake_mt5 = mock.Mock()
+        self.fake_mt5.account_info.side_effect = lambda: self.account
+        patches = [
+            mock.patch.object(sup, "mt5", self.fake_mt5),
+            mock.patch.object(sup.time, "sleep", lambda _s: None),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_it_waits_for_a_slow_authorisation_instead_of_giving_up(self):
+        self.fake_mt5.initialize.side_effect = [False, False, True]
+
+        self.assertTrue(
+            sup.attach_to_signed_in_terminal(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe", 337339457, True
+            )
+        )
+
+        self.assertEqual(self.fake_mt5.initialize.call_count, 3)
+
+    def test_it_does_not_rewrite_the_ini_of_the_terminal_it_attaches_to(self):
+        # `initialize_terminal` rewrites `common.ini` before every start, and
+        # this runs against a terminal that is already up and owns that file.
+        self.fake_mt5.initialize.return_value = True
+
+        with mock.patch.object(sup, "initialize_terminal") as rewrite:
+            self.assertTrue(
+                sup.attach_to_signed_in_terminal(
+                    r"C:\MT5-Fleet\slot-01\terminal64.exe", 337339457, True
+                )
+            )
+
+        self.assertEqual(rewrite.call_count, 0)
+        self.fake_mt5.initialize.assert_called_once_with(
+            r"C:\MT5-Fleet\slot-01\terminal64.exe",
+            portable=True,
+            timeout=sup.INIT_TIMEOUT_MS,
+        )
+
+    def test_it_gives_up_rather_than_waiting_forever(self):
+        clock = iter(range(0, 500, 10))
+        self.fake_mt5.initialize.return_value = False
+
+        with mock.patch.object(sup.time, "monotonic", lambda: next(clock)):
+            self.assertFalse(
+                sup.attach_to_signed_in_terminal(
+                    r"C:\MT5-Fleet\slot-01\terminal64.exe", 337339457, True
+                )
+            )
+
+    def test_an_account_that_is_not_this_one_is_not_accepted(self):
+        self.account = types.SimpleNamespace(login=411474013)
+        self.fake_mt5.initialize.return_value = True
+
+        self.assertFalse(
+            sup.attach_to_signed_in_terminal(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe", 337339457, True, seconds=1
+            )
+        )
+
+        self.assertTrue(self.fake_mt5.shutdown.called)
+
+
+class FillLoginBoxTests(unittest.TestCase):
+    """What the supervisor does once it has decided a window is the login box.
+
+    The Win32 plumbing is exercised by hand against a real dialog; these pin the
+    decisions around it, where a wrong one is expensive: pressing Login with an
+    empty field reads as "the password is wrong" and burns the customer's
+    attempt, and a hidden box is a successful login, not a refused one.
+    """
+
+    class FakeUser32:
+        def __init__(
+            self, writes_ok=True, closes=True, refuse=(), enabled=True
+        ):
+            self.writes = []
+            self.pressed = []
+            self.held = {}
+            self.writes_ok = writes_ok
+            # Fields that report success but keep what they already held; this
+            # models the read-back disagreeing with what was typed.
+            self.refuse = set(refuse)
+            self.closes = closes
+            self.enabled = enabled
+            self.visible = True
+
+        def SetWindowTextW(self, hwnd, value):
+            self.writes.append((hwnd, value))
+            if hwnd not in self.refuse:
+                self.held[hwnd] = value
+            return self.writes_ok
+
+        def GetWindowTextW(self, hwnd, buffer, _limit):
+            value = self.held.get(hwnd, "")
+            buffer.value = value
+            return len(value)
+
+        def IsWindowEnabled(self, _hwnd):
+            return self.enabled
+
+        def SendMessageW(self, hwnd, _message, _wparam, _lparam):
+            self.pressed.append(hwnd)
+            if self.closes:
+                self.visible = False
+            return 0
+
+        def IsWindowVisible(self, _hwnd):
+            return self.visible
+
+    def setUp(self):
+        self.addCleanup(setattr, sup, "_USER32", sup._USER32)
+        self.dialog = {
+            "hwnd": 500,
+            "title": "337339457 - XMGlobal-MT5 9",
+            "edits": [
+                {"hwnd": 501, "top": 40, "left": 10, "text": "", "password": False},
+                {"hwnd": 502, "top": 70, "left": 10, "text": "", "password": True},
+            ],
+            "buttons": [{"hwnd": 503, "text": "Login", "visible": True}],
+        }
+
+    def fill(self, fake, timeout=12):
+        sup._USER32 = fake
+        with mock.patch.object(sup.time, "sleep", lambda _s: None):
+            return sup.fill_login_dialog(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe",
+                337339457,
+                "invest0r-pw",
+                "XMGlobal-MT5 9",
+                timeout=timeout,
+                windows=[self.dialog],
+            )
+
+    def test_it_types_the_account_and_presses_login(self):
+        fake = self.FakeUser32()
+
+        self.assertTrue(self.fill(fake))
+
+        self.assertEqual(
+            fake.writes, [(501, "337339457"), (502, "invest0r-pw")]
+        )
+        self.assertEqual(fake.pressed, [503])
+
+    def test_a_refused_write_never_presses_login(self):
+        fake = self.FakeUser32(writes_ok=False)
+
+        self.assertFalse(self.fill(fake))
+
+        self.assertEqual(fake.pressed, [])
+
+    def test_a_write_that_does_not_land_never_presses_login(self):
+        # Returning TRUE is not proof the field took the text. Pressing Login on
+        # an empty field spends an attempt on a blank and reads as "wrong
+        # password", so the read-back has to agree before the press.
+        fake = self.FakeUser32(refuse={501})
+
+        self.assertFalse(self.fill(fake))
+
+        self.assertEqual(fake.writes[0][0], 501)
+        self.assertEqual(fake.pressed, [])
+
+    def test_a_disabled_login_button_is_pressed_through_idok(self):
+        # A greyed Login button ignores BM_CLICK and the box would sit there
+        # until the timeout; Enter (IDOK) on the dialog still submits.
+        fake = self.FakeUser32(enabled=False)
+
+        self.assertTrue(self.fill(fake))
+
+        self.assertEqual(fake.pressed, [500])
+
+    def test_a_hidden_box_counts_as_signed_in(self):
+        # MT5 can hide its Login box instead of destroying it; waiting for the
+        # window to disappear would report a working login as a refused one.
+        fake = self.FakeUser32()
+        fake.visible = True
+
+        self.assertTrue(self.fill(fake))
+
+    def test_a_password_field_holding_something_else_is_not_submitted(self):
+        fake = self.FakeUser32(refuse={502})
+        fake.held[502] = "stale-password"
+
+        self.assertFalse(self.fill(fake))
+
+        self.assertEqual(fake.pressed, [])
+
+    def test_a_box_that_stays_open_is_reported_as_refused(self):
+        fake = self.FakeUser32()
+        fake.visible = True
+        fake.closes = False
+        clock = iter(range(0, 100, 2))
+
+        sup._USER32 = fake
+        with mock.patch.object(sup.time, "monotonic", lambda: next(clock)), \
+                mock.patch.object(sup.time, "sleep", lambda _s: None):
+            result = sup.fill_login_dialog(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe",
+                337339457,
+                "invest0r-pw",
+                "XMGlobal-MT5 9",
+                timeout=12,
+                windows=[self.dialog],
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(fake.pressed, [503])
+
+    def test_a_window_without_fields_is_never_touched(self):
+        fake = self.FakeUser32()
+
+        sup._USER32 = fake
+        result = sup.fill_login_dialog(
+            r"C:\MT5-Fleet\slot-01\terminal64.exe",
+            337339457,
+            "invest0r-pw",
+            "XMGlobal-MT5 9",
+            windows=[{"hwnd": 900, "title": "EURUSD,H1", "edits": [], "buttons": []}],
+        )
+
+        self.assertFalse(result)
+        self.assertEqual(fake.writes, [])
+
+
+class RetiredFolderTests(unittest.TestCase):
+    """A folder that cannot log in stays retired when the supervisor restarts.
+
+    Restarting is what an operator does when the fleet looks stuck, and the list
+    of refused folders used to live only in memory: the restart handed the same
+    account back to the same folder, which is how one bad copy spent attempt
+    after attempt in the live host's log.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        saved = os.environ.get("MT5_FOLDER_STATE")
+        self.addCleanup(
+            lambda: os.environ.__setitem__("MT5_FOLDER_STATE", saved)
+            if saved
+            else os.environ.pop("MT5_FOLDER_STATE", None)
+        )
+        os.environ["MT5_FOLDER_STATE"] = os.path.join(
+            self.tmp.name, "state", "folders-out.json"
+        )
+
+    def test_a_folder_that_refused_a_login_is_written_down_at_once(self):
+        bad = {}
+
+        sup.retire_folder_after_failure(
+            {
+                "slot": 0,
+                "error": "no terminal could log in (-> (-10005, 'IPC timeout'))",
+                "row": {"user_id": "u1"},
+            },
+            [0, 1],
+            bad,
+            {},
+            ["C:/slots/0", "C:/slots/1"],
+        )
+
+        self.assertIn(0, bad)
+        self.assertEqual(sup.load_folder_bad(["a", "b"]), {0: bad[0]})
+
+    def test_a_folder_that_refused_a_password_is_not_retired(self):
+        bad = {}
+
+        sup.retire_folder_after_failure(
+            {
+                "slot": 0,
+                "error": "password is incorrect for account 1",
+                "row": {"user_id": "u1"},
+            },
+            [0],
+            bad,
+            {},
+        )
+
+        self.assertEqual(bad, {})
+
+    def test_an_entry_past_its_window_is_forgotten(self):
+        sup.save_folder_bad({1: time.time() - sup.FOLDER_RETRY_SECONDS - 5})
+
+        self.assertEqual(sup.load_folder_bad(["a", "b"]), {})
+
+    def test_a_retired_slot_that_no_longer_exists_is_forgotten(self):
+        sup.save_folder_bad({9: time.time()})
+
+        self.assertEqual(sup.load_folder_bad(["a", "b"]), {})
+
+    def test_a_retired_folder_is_not_free_after_a_restart(self):
+        self.assertEqual(sup.free_slots(4, {1, 3}), [0, 2])
+
+    def test_a_healthy_fleet_is_all_free(self):
+        self.assertEqual(sup.free_slots(3), [0, 1, 2])
+
+    def test_no_file_means_nothing_is_retired(self):
+        self.assertEqual(sup.load_folder_bad(["a"]), {})
+
+    def test_a_corrupt_file_means_nothing_is_retired(self):
+        path = Path(sup.folder_state_file())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("not json", encoding="utf-8")
+
+        self.assertEqual(sup.load_folder_bad(["a"]), {})
+
+
 class FleetSummaryTests(unittest.TestCase):
     """How much of the fleet is serving accounts, and what it lost."""
 
@@ -1790,8 +2724,10 @@ class FleetModeTests(unittest.TestCase):
 
         sup.sync_one = lambda sync_row, terminal=None: calls.append(("sync", terminal))
 
-        def fake_watch(watch_row, terminal=None, contended=True, should_yield=None):
-            calls.append(("watch", terminal, contended, should_yield))
+        def fake_watch(
+            watch_row, terminal=None, contended=True, should_yield=None, progress=None
+        ):
+            calls.append(("watch", terminal, contended, should_yield, progress))
 
         sup.watch = fake_watch
         sup.WATCH_SECONDS = 2
@@ -1808,6 +2744,9 @@ class FleetModeTests(unittest.TestCase):
         # that has none, and it must stay quiet while nobody is waiting.
         self.assertTrue(callable(watch_call[3]))
         self.assertFalse(watch_call[3]())
+        # The progress hook is what keeps a long watch from looking like a worker
+        # that never reported, so the scheduler can restart it.
+        self.assertTrue(callable(watch_call[4]))
         self.assertEqual(results.get_nowait()["error"], "")
 
     def test_a_slot_yields_once_another_account_is_waiting(self):
@@ -1825,7 +2764,7 @@ class FleetModeTests(unittest.TestCase):
         self.addCleanup(setattr, sup, "FLEET_MIN_HOLD_SECONDS", saved_hold)
 
         sup.sync_one = lambda sync_row, terminal=None: None
-        sup.watch = lambda watch_row, terminal=None, contended=True, should_yield=None: hooks.update(
+        sup.watch = lambda watch_row, terminal=None, contended=True, should_yield=None, progress=None: hooks.update(
             should_yield=should_yield
         )
         sup.WATCH_SECONDS = 2
@@ -2436,6 +3375,36 @@ class ConnectedBeforeReadTests(unittest.TestCase):
         )
 
         self.assertEqual(self.calls, ["connecting", "login", "read"])
+
+    def test_a_login_that_just_happened_is_recorded_even_when_the_link_lags(self):
+        # The live host logged in and journaled and still had no
+        # `broker-servers.json`: the record sat inside the guard that publishes
+        # `connected`, and `terminal_info()` answers `connected=False` for a
+        # moment after the switch `open_session` has just confirmed.
+        saved = sup.mt5
+        self.addCleanup(setattr, sup, "mt5", saved)
+        sup.mt5 = types.SimpleNamespace(
+            terminal_info=lambda: types.SimpleNamespace(connected=False),
+            shutdown=lambda: None,
+        )
+        recorded = []
+        saved_record = sup.record_server_outcome
+        self.addCleanup(setattr, sup, "record_server_outcome", saved_record)
+        sup.record_server_outcome = (
+            lambda server, outcome, broker=None: recorded.append((server, outcome))
+        )
+
+        sup.sync_one(
+            {
+                "user_id": "u1",
+                "broker_name": "Exness",
+                "server": "Exness-MT5Trial10",
+                "account_login": 486046720,
+                "last_attempt_at": "2026-11-28T12:00:00+00:00",
+            }
+        )
+
+        self.assertEqual(recorded, [("Exness-MT5Trial10", "ok")])
 
     def test_status_transitions_remain_bound_to_the_claimed_attempt(self):
         attempts = []

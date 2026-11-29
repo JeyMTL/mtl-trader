@@ -274,15 +274,15 @@ supervisor on our own Windows hosts logs in and streams closed trades to
 ### Upgrading the supervisor on the Windows host
 
 The supervisor is not part of the Next.js deploy: pushing to `main` changes the
-app, not `C:\MTLSync`. Ship it as a two-file zip, because only RDP (3389) is
+app, not `C:\MTLSync`. Ship it as a three-file zip, because only RDP (3389) is
 open on the host — SSH, WinRM and SMB are closed, so there is no `scp` and no
 remote PowerShell path.
 
 Build the zip where the repo is checked out, and keep the hashes it prints:
 
 ```powershell
-Compress-Archive -Path supervisor\mt5_supervisor.py, shared\mt5-brokers.json `
-  -DestinationPath mtlsync-update.zip -Force
+Compress-Archive -Path supervisor\mt5_supervisor.py, shared\mt5-brokers.json, `
+  supervisor\deploy\spread-slot-login.ps1 -DestinationPath mtlsync-update.zip -Force
 Get-FileHash mtlsync-update.zip -Algorithm SHA256
 ```
 
@@ -306,7 +306,7 @@ cd C:\MTLSync
 python mt5_supervisor.py --once
 ```
 
-`-Force` only overwrites the two files the zip carries, so `.env` and
+`-Force` only overwrites the three files the zip carries, so `.env` and
 `.terminal-cache.json` survive. A hash mismatch means the RDP copy truncated the
 zip — copy it again rather than extracting.
 
