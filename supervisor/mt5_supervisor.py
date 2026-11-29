@@ -4748,6 +4748,9 @@ def run_fleet():
     # new account is given the folder.
     forfeited = {}
     reported = None
+    # Accounts the last successful claim saw with no free slot. Zero until one
+    # actually waits, so startup stays quiet.
+    reported_waiting = 0
     try:
         while True:
             session_reminders()
@@ -4851,6 +4854,7 @@ def run_fleet():
                 if process.is_alive():
                     process.terminate()
                     process.join(timeout=10)
+                wedged = process.is_alive()
                 # The terminal may be the reason the worker is wedged, so it is
                 # closed with the worker. A folder that will not close is
                 # quarantined, exactly as a failed attempt would do.
@@ -4860,17 +4864,35 @@ def run_fleet():
                         f"  [warn] slot {slot} left out of the rotation until "
                         "its terminal exits"
                     )
+                elif wedged:
+                    # One queue per slot: a worker that outlived its restart
+                    # would take the jobs meant for the new one, so the slot
+                    # stays out until the old process is gone. The worker check
+                    # below restarts it then.
+                    print(
+                        f"  [warn] slot {slot}'s worker did not stop after 10 s; "
+                        "the slot stays out of the rotation until it exits",
+                        flush=True,
+                    )
                 elif slot not in folder_bad and slot not in free:
                     free.append(slot)
-                workers[slot] = spawn(slot)
+                if not wedged:
+                    workers[slot] = spawn(slot)
                 attempted.pop(user_id, None)
                 # Marked failed rather than left `connecting`: the customer sees
                 # a retryable card instead of a spinner that never resolves.
                 report_failure(row, "sync timed out on this host")
 
             for slot, process in enumerate(workers):
-                if slot in busy and not process.is_alive():
-                    print(f"[warn] slot {slot} died mid-account; restarting it")
+                if process.is_alive():
+                    continue
+                if slot in busy:
+                    user_id = busy.get(slot)
+                    print(
+                        f"[warn] slot {slot} died mid-account holding "
+                        f"{str(user_id)[:8]}…; restarting it, and the account is "
+                        "claimed again this cycle"
+                    )
                     busy.pop(slot, None)
                     assigned_at.pop(slot, None)
                     held_row.pop(slot, None)
@@ -4884,12 +4906,32 @@ def run_fleet():
                     elif slot not in free:
                         free.append(slot)
                     workers[slot] = spawn(slot)
+                    continue
+                # A worker that exits while idle (a crash between jobs) used to
+                # be noticed only when an account was handed to its queue and
+                # then sat `connecting` for JOB_TIMEOUT_SECONDS. The slot is
+                # still free, so nothing was lost - but it must be staffed again
+                # now, or the next account pays the whole timeout.
+                print(
+                    f"  [warn] slot {slot}'s worker exited while idle; "
+                    "restarting it",
+                    flush=True,
+                )
+                if (
+                    slot not in free
+                    and slot not in quarantined
+                    and slot not in folder_bad
+                ):
+                    free.append(slot)
+                workers[slot] = spawn(slot)
 
             try:
                 rows = claim()
+                reachable = True
             except requests.RequestException as error:
                 print(f"[warn] could not reach Supabase: {error}")
                 rows = []
+                reachable = False
 
             assigned = set(busy.values())
             for row in rows:
@@ -4904,7 +4946,34 @@ def run_fleet():
                 assigned.add(row["user_id"])
                 forfeited.pop(slot, None)
                 enqueue_slot_job(slot, row, job_queues)
-            waiting.value = sum(1 for row in rows if row["user_id"] not in assigned)
+                # Named here, in the fleet log, not only in the slot's own file:
+                # the handoff is where an account can disappear if the worker
+                # never picks it up, and the slot log is a different file.
+                print(
+                    f"  [slot {slot}] {row['user_id'][:8]}… handed this account",
+                    flush=True,
+                )
+            # An account with no free slot is not idle: it is the customer's
+            # card sitting on `pending`. Before this, the only trace was the
+            # occupancy line, which says a slot is busy, not that somebody is
+            # waiting for it - so a full fleet could hold an account for hours
+            # without one line naming the wait. Said once per change, like the
+            # occupancy line, and not at all when Supabase could not be asked:
+            # "nothing waiting" would be a guess, not a reading.
+            if reachable:
+                waiting_now = sum(
+                    1 for row in rows if row["user_id"] not in assigned
+                )
+                waiting.value = waiting_now
+                if waiting_now != reported_waiting:
+                    reported_waiting = waiting_now
+                    print(
+                        f"  [fleet] {waiting_now} account(s) waiting for a free "
+                        f"slot; retried every {CYCLE_SECONDS} s"
+                        if waiting_now
+                        else "  [fleet] every account has a slot again",
+                        flush=True,
+                    )
             # Said once per change, not every cycle: a fleet with a forfeited or
             # quarantined slot is not broken, but it is running short, and that
             # should be visible without reading every slot's log. Occupancy is

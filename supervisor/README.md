@@ -234,7 +234,17 @@ them at startup is the difference between noticing that and blaming the broker.
 Each of those slots then gets its own line when it leaves the box —
 `[login] slot 3 is off MT5's Login box after 41 s (the box closed)`, or
 `(its terminal is no longer running)` when that is what ended it — so the
-startup count can be checked against the recovery instead of assumed.
+startup count can be checked against the recovery instead of assumed. An
+account with no free slot says so too — `[fleet] 2 account(s) waiting for a
+free slot; retried every <CYCLE_SECONDS> s`, and `[fleet] every account has a
+slot again` when it clears — because a full fleet otherwise looked idle while a
+customer's card sat on `pending`. A worker that exits between jobs is restarted
+in the same cycle (`[warn] slot 3's worker exited while idle; restarting it`)
+instead of letting the next account wait out `JOB_TIMEOUT_SECONDS`, and one that
+dies holding an account names it (`died mid-account holding <user>…`) before the
+account is claimed again. Every handoff is now in the fleet log as well —
+`[slot 3] <user>… handed this account` — so an account that never reaches its
+slot's own `fleet-slot-03.log` is still traceable to a customer.
 A slot can also borrow another slot's login. A portable folder MT5 has never
 authenticated opens its own Login window and answers `IPC timeout` to every
 program call, so an account re-claimed onto a folder that never held it fails

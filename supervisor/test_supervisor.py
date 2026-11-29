@@ -2684,6 +2684,148 @@ class LoginBoxHealthTests(unittest.TestCase):
         self.assertIn("filled", line)
 
 
+class _StopFleet(Exception):
+    """Ends `run_fleet` after the cycles a test asked for."""
+
+
+class FleetLoopTests(unittest.TestCase):
+    """One pass of the fleet loop, with the slot processes faked.
+
+    These pin the ways an account can wait without a line in the log: a worker
+    that dies between jobs (its account used to wait out JOB_TIMEOUT_SECONDS),
+    a worker that dies holding an account, and an account claimed when every
+    slot is busy.
+    """
+
+    PATCHED = (
+        "available_memory_mb",
+        "capacity_slots",
+        "fleet_terminals",
+        "keep_slot_seed",
+        "startup_broker_check",
+        "load_folder_bad",
+        "publish_newest_hand_login",
+        "slots_on_login_box",
+        "login_box_summary",
+        "session_reminders",
+        "claim",
+        "enqueue_slot_job",
+        "report_failure",
+        "fleet_summary",
+        "terminal_running",
+        "stop_terminal_process",
+        "mp",
+        "FLEET_SIZE",
+        "CYCLE_SECONDS",
+    )
+
+    def setUp(self):
+        self.saved = {name: getattr(sup, name) for name in self.PATCHED}
+        self.addCleanup(
+            lambda: [setattr(sup, name, value) for name, value in self.saved.items()]
+        )
+        self.paths = [rf"C:\MT5-Fleet\slot-{n:02d}\terminal64.exe" for n in range(3)]
+        self.cycles = 0
+        saved_sleep = sup.time.sleep
+        self.addCleanup(setattr, sup.time, "sleep", saved_sleep)
+
+    def run_cycles(self, size, rows, cycles=1, start_alive=True, on_cycle=None):
+        state = {"started": 0, "processes": []}
+        test = self
+
+        class Process:
+            def __init__(self, **_kwargs):
+                self.alive = start_alive
+                state["processes"].append(self)
+
+            def start(self):
+                state["started"] += 1
+
+            def is_alive(self):
+                return self.alive
+
+            def terminate(self):
+                self.alive = False
+
+            def join(self, timeout=None):
+                return None
+
+        sup.mp = types.SimpleNamespace(
+            Process=Process,
+            Queue=lambda *a, **k: queue.Queue(),
+            Value=lambda _kind, value: types.SimpleNamespace(value=value),
+            Array=lambda _kind, values: list(values),
+        )
+        sup.available_memory_mb = lambda: 65536
+        sup.capacity_slots = lambda wanted, available_mb=None: size
+        sup.fleet_terminals = lambda: list(self.paths[:size])
+        sup.keep_slot_seed = lambda path: None
+        sup.startup_broker_check = lambda: None
+        sup.load_folder_bad = lambda terminals=(): {}
+        sup.publish_newest_hand_login = lambda terminals, skip=(): None
+        sup.slots_on_login_box = lambda terminals: []
+        sup.login_box_summary = lambda size, stuck: ""
+        sup.session_reminders = lambda: None
+        sup.claim = lambda: rows(test.cycles + 1)
+        sup.enqueue_slot_job = lambda slot, row, queues: None
+        sup.report_failure = lambda row, error: None
+        sup.fleet_summary = lambda *a: ""
+        sup.terminal_running = lambda path: False
+        sup.stop_terminal_process = lambda path: True
+
+        def sleep(_seconds):
+            test.cycles += 1
+            if on_cycle:
+                on_cycle(test.cycles, state)
+            if test.cycles >= cycles:
+                raise _StopFleet()
+
+        sup.time.sleep = sleep
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            with self.assertRaises(_StopFleet):
+                sup.run_fleet()
+        return out.getvalue(), state
+
+    def row(self, name):
+        return {"user_id": name}
+
+    def test_an_account_with_no_free_slot_is_logged_as_waiting(self):
+        out, _state = self.run_cycles(
+            size=1,
+            rows=lambda cycle: [self.row("aaaaaaaa-1"), self.row("bbbbbbbb-2")],
+        )
+
+        self.assertIn("1 account(s) waiting for a free slot", out)
+        # The account that did get the slot is named in the fleet log, so a
+        # handoff the worker never picks up is traceable to a customer.
+        self.assertIn("handed this account", out)
+        self.assertIn("[slot 0] aaaaaaaa\u2026", out)
+
+    def test_a_worker_that_exits_between_jobs_is_restarted_at_once(self):
+        out, state = self.run_cycles(
+            size=1, rows=lambda cycle: [], start_alive=False
+        )
+
+        self.assertIn("worker exited while idle; restarting it", out)
+        self.assertEqual(state["started"], 2)
+
+    def test_a_worker_that_dies_holding_an_account_names_the_account(self):
+        def on_cycle(cycle, state):
+            if cycle == 1:
+                state["processes"][0].alive = False
+
+        out, _state = self.run_cycles(
+            size=1,
+            rows=lambda cycle: [self.row("aaaaaaaa-1")] if cycle == 1 else [],
+            cycles=2,
+            on_cycle=on_cycle,
+        )
+
+        self.assertIn("died mid-account holding aaaaaaaa\u2026", out)
+        self.assertIn("claimed again this cycle", out)
+
+
 class FleetSummaryTests(unittest.TestCase):
     """How much of the fleet is serving accounts, and what it lost."""
 
