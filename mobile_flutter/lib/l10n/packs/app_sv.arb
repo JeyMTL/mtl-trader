@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Tillgänglighetstjänsten är inte tillåten än",
   "lockMt5NeedsOverlay": "Visa över andra appar är inte tillåtet än",
   "lockMt5Allow": "Tillåt",
-  "languageUpdate": "Uppdatera"
+  "languageUpdate": "Uppdatera",
+  "syncDetailsExact": "Ange dem exakt som din mäklare skickade dem: kontonumret, servernamnet kopierat tecken för tecken och investerarlösenordet. Ett fel tecken och MT5 nekar inloggningen.",
+  "syncErrorWrongPassword": "Investerarlösenordet avvisades. Kopiera det direkt från MT5 (Inställningar → ditt konto → Ändra investerarlösenord) eller från mäklarens e-post och försök igen.",
+  "syncErrorServer": "Det servernamnet kändes inte igen. Kopiera servern exakt som den står i mäklarens välkomstmejl eller i MT5:s inloggningsfönster — versaler och skiljetecken räknas.",
+  "syncErrorPlanEnded": "Synkroniseringen har stoppats eftersom planen har gått ut. Förnya den för att börja synkronisera igen — din journal behåller allt som redan importerats.",
+  "syncErrorHost": "Vi kunde inte logga in på det här kontot på vår synkroniseringsserver. Dina uppgifter är med största sannolikhet korrekta — felet ligger hos oss. Försöket görs om automatiskt; kvarstår det, kontakta supporten.",
+  "syncErrorUnknown": "Det gick inte att ansluta det här kontot. Kontrollera att kontonummer, server och investerarlösenord stämmer med det mäklaren angav och kontakta supporten om det fortsätter att misslyckas."
 }

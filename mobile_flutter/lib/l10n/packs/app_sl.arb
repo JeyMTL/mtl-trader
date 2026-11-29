@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Storitev dostopnosti še ni dovoljena",
   "lockMt5NeedsOverlay": "Prikaz nad drugimi aplikacijami še ni dovoljen",
   "lockMt5Allow": "Dovoli",
-  "languageUpdate": "Posodobitev"
+  "languageUpdate": "Posodobitev",
+  "syncDetailsExact": "Vnesite jih točno tako, kot jih je poslal vaš broker: številko računa, ime strežnika, prepisano znak za znakom, in geslo za vlagatelja. En napačen znak in MT5 bo prijavo zavrnil.",
+  "syncErrorWrongPassword": "Geslo za vlagatelja je bilo zavrnjeno. Kopirajte ga neposredno iz MT5 (Nastavitve → vaš račun → Spremeni geslo za vlagatelja) ali iz e-pošte, ki vam jo je poslal broker, in poskusite znova.",
+  "syncErrorServer": "To ime strežnika ni bilo prepoznano. Kopirajte strežnik točno tako, kot je v pozdravnem e-sporočilu brokerja ali v prijavnem oknu MT5 — velike črke in ločila štejejo.",
+  "syncErrorPlanEnded": "Sinhronizacija se je ustavila, ker se je načrt končal. Obnovite ga, da se sinhronizacija nadaljuje — dnevnik obdrži vse, kar je bilo že uvoženo.",
+  "syncErrorHost": "Na našem sinhronizacijskem strežniku se ni bilo mogoče prijaviti v ta račun. Vaši podatki so najverjetneje v redu — težava je na naši strani. Poskus se samodejno ponovi; če se ne izboljša, se obrnite na podporo.",
+  "syncErrorUnknown": "Tega računa ni bilo mogoče povezati. Preverite, ali se številka računa, strežnik in geslo za vlagatelja ujemajo s podatki brokerja, in se obrnite na podporo, če se napaka ponavlja."
 }

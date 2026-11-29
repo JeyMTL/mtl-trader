@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Dịch vụ trợ năng chưa được cho phép",
   "lockMt5NeedsOverlay": "Hiển thị trên ứng dụng khác chưa được cho phép",
   "lockMt5Allow": "Cho phép",
-  "languageUpdate": "Cập nhật"
+  "languageUpdate": "Cập nhật",
+  "syncDetailsExact": "Nhập chính xác như broker đã gửi: số tài khoản, tên máy chủ sao chép từng ký tự và mật khẩu nhà đầu tư. Sai một ký tự là MT5 từ chối đăng nhập.",
+  "syncErrorWrongPassword": "Mật khẩu nhà đầu tư bị từ chối. Hãy sao chép trực tiếp từ MT5 (Cài đặt → tài khoản của bạn → Đổi mật khẩu nhà đầu tư) hoặc từ email broker gửi rồi thử lại.",
+  "syncErrorServer": "Không nhận ra tên máy chủ đó. Hãy sao chép máy chủ đúng như trong email chào mừng của broker hoặc trong cửa sổ đăng nhập MT5 — chữ hoa và dấu câu đều quan trọng.",
+  "syncErrorPlanEnded": "Đồng bộ đã dừng vì gói dịch vụ đã hết hạn. Gia hạn để đồng bộ lại — nhật ký của bạn vẫn giữ mọi thứ đã nhập.",
+  "syncErrorHost": "Chúng tôi không thể đăng nhập tài khoản này trên máy chủ đồng bộ. Thông tin của bạn nhiều khả năng vẫn đúng — lỗi ở phía chúng tôi. Hệ thống tự thử lại; nếu vẫn vậy, hãy liên hệ hỗ trợ.",
+  "syncErrorUnknown": "Không thể kết nối tài khoản này. Hãy kiểm tra số tài khoản, máy chủ và mật khẩu nhà đầu tư có khớp với thông tin broker cung cấp không, rồi liên hệ hỗ trợ nếu vẫn lỗi."
 }

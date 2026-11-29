@@ -2401,6 +2401,24 @@ class AppLocalizationsPack extends AppLocalizations {
   String get syncInvestorPassword => _read('syncInvestorPassword') ?? _en.syncInvestorPassword;
 
   @override
+  String get syncDetailsExact => _read('syncDetailsExact') ?? _en.syncDetailsExact;
+
+  @override
+  String get syncErrorWrongPassword => _read('syncErrorWrongPassword') ?? _en.syncErrorWrongPassword;
+
+  @override
+  String get syncErrorServer => _read('syncErrorServer') ?? _en.syncErrorServer;
+
+  @override
+  String get syncErrorPlanEnded => _read('syncErrorPlanEnded') ?? _en.syncErrorPlanEnded;
+
+  @override
+  String get syncErrorHost => _read('syncErrorHost') ?? _en.syncErrorHost;
+
+  @override
+  String get syncErrorUnknown => _read('syncErrorUnknown') ?? _en.syncErrorUnknown;
+
+  @override
   String get syncInvestorNote => _read('syncInvestorNote') ?? _en.syncInvestorNote;
 
   @override

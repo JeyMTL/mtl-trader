@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "A kisegítő szolgáltatás még nincs engedélyezve",
   "lockMt5NeedsOverlay": "Megjelenítés más alkalmazások felett még nincs engedélyezve",
   "lockMt5Allow": "Engedélyezés",
-  "languageUpdate": "Frissítés"
+  "languageUpdate": "Frissítés",
+  "syncDetailsExact": "Add meg őket pontosan úgy, ahogyan a brókered elküldte: a számlaszámot, a szervernevet karakterről karakterre kimásolva, és a befektetői jelszót. Egyetlen hibás karakter elég, és az MT5 visszautasítja a bejelentkezést.",
+  "syncErrorWrongPassword": "A befektetői jelszót a rendszer elutasította. Másold ki közvetlenül az MT5-ből (Beállítások → fiókod → Befektetői jelszó módosítása) vagy a brókered által küldött e-mailből, majd próbáld újra.",
+  "syncErrorServer": "Ez a szervernév ismeretlen. Másold ki a szerver nevét pontosan úgy, ahogyan a brókered üdvözlő e-mailjében vagy az MT5 bejelentkezési ablakában szerepel — a kis- és nagybetűk, valamint az írásjelek számítanak.",
+  "syncErrorPlanEnded": "A szinkronizálás leállt, mert a csomagod lejárt. Újítsd meg a szinkronizálás folytatásához — a naplód megőriz mindent, amit már importáltál.",
+  "syncErrorHost": "Nem tudtunk bejelentkezni erre a fiókra a szinkronizációs szerverünkön. Az adataid valószínűleg helyesek — a hiba a mi oldalunkon van. A rendszer automatikusan újrapróbálja; ha a hiba továbbra is fennáll, lépj kapcsolatba a támogatással.",
+  "syncErrorUnknown": "Ezt a fiókot nem sikerült csatlakoztatni. Ellenőrizd, hogy a számlaszám, a szerver és a befektetői jelszó megegyezik-e a bróker által megadottakkal, majd lépj kapcsolatba a támogatással, ha a hiba továbbra is fennáll."
 }

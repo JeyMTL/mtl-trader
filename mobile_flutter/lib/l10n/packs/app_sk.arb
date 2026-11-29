@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Služba dostupnosti zatiaľ nie je povolená",
   "lockMt5NeedsOverlay": "Zobrazenie nad inými aplikáciami zatiaľ nie je povolené",
   "lockMt5Allow": "Povoliť",
-  "languageUpdate": "Aktualizovať"
+  "languageUpdate": "Aktualizovať",
+  "syncDetailsExact": "Zadajte ich presne tak, ako ich poslal váš broker: číslo účtu, názov servera skopírovaný znak po znaku a investorské heslo. Jeden nesprávny znak a MT5 prihlásenie odmietne.",
+  "syncErrorWrongPassword": "Investorské heslo bolo odmietnuté. Skopírujte ho priamo z MT5 (Nastavenia → váš účet → Zmeniť investorské heslo) alebo z e-mailu od brokera a skúste to znova.",
+  "syncErrorServer": "Tento názov servera nebol rozpoznaný. Skopírujte server presne tak, ako je v uvítacom e-maile od brokera alebo v prihlasovacom okne MT5 — záleží na veľkosti písmen aj interpunkcii.",
+  "syncErrorPlanEnded": "Synchronizácia sa zastavila, pretože plán skončil. Obnovte ho a synchronizácia bude pokračovať — denník si ponechá všetko, čo už bolo importované.",
+  "syncErrorHost": "Na našom synchronizačnom serveri sa nepodarilo prihlásiť k tomuto účtu. Vaše údaje sú s najväčšou pravdepodobnosťou v poriadku — problém je na našej strane. Pokus sa opakuje automaticky; ak to pretrváva, kontaktujte podporu.",
+  "syncErrorUnknown": "Tento účet sa nepodarilo pripojiť. Skontrolujte, či číslo účtu, server a investorské heslo zodpovedajú údajom od brokera, a ak sa to stále nedarí, kontaktujte podporu."
 }

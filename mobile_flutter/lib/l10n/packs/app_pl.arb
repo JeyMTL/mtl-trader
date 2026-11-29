@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Usługa ułatwień dostępu nie jest jeszcze dozwolona",
   "lockMt5NeedsOverlay": "Wyświetlanie nad innymi aplikacjami nie jest jeszcze dozwolone",
   "lockMt5Allow": "Zezwól",
-  "languageUpdate": "Aktualizacja"
+  "languageUpdate": "Aktualizacja",
+  "syncDetailsExact": "Wpisz je dokładnie tak, jak podał je broker: numer rachunku, nazwę serwera skopiowaną znak po znaku oraz hasło inwestora. Jeden błędny znak i MT5 odrzuci logowanie.",
+  "syncErrorWrongPassword": "Hasło inwestora zostało odrzucone. Skopiuj je bezpośrednio z MT5 (Ustawienia → twoje konto → Zmień hasło inwestora) lub z wiadomości od brokera i spróbuj ponownie.",
+  "syncErrorServer": "Ta nazwa serwera nie została rozpoznana. Skopiuj serwer dokładnie tak, jak występuje w wiadomości powitalnej od brokera lub w oknie logowania MT5 — wielkość liter i znaki mają znaczenie.",
+  "syncErrorPlanEnded": "Synchronizacja została zatrzymana, ponieważ plan wygasł. Odnów go, aby wznowić synchronizację — dziennik zachowa wszystko, co już zaimportowano.",
+  "syncErrorHost": "Nie udało się zalogować na ten rachunek na naszym serwerze synchronizacji. Twoje dane są najprawdopodobniej poprawne — problem jest po naszej stronie. Próba jest powtarzana automatycznie; jeśli to się utrzyma, skontaktuj się z pomocą.",
+  "syncErrorUnknown": "Nie udało się połączyć tego rachunku. Sprawdź, czy numer rachunku, serwer i hasło inwestora są takie, jak podał broker, a jeśli nadal się nie udaje, skontaktuj się z pomocą."
 }

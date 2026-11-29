@@ -3794,7 +3794,7 @@ abstract class AppLocalizations {
   /// No description provided for @syncSubmitting.
   ///
   /// In en, this message translates to:
-  /// **'Signing in now. The first sync can take a few minutes — we will notify you when it is live.'**
+  /// **'Signing in now. Syncing your full trade history takes about 10 minutes — we will notify you when it is live.'**
   String get syncSubmitting;
 
   /// No description provided for @syncDisconnectTitle.
@@ -3908,13 +3908,13 @@ abstract class AppLocalizations {
   /// No description provided for @syncHintStalledError.
   ///
   /// In en, this message translates to:
-  /// **'Still not connected. The sync host reported: {error}'**
+  /// **'Still not connected. {error}'**
   String syncHintStalledError(String error);
 
   /// No description provided for @syncHintStalledConnecting.
   ///
   /// In en, this message translates to:
-  /// **'Still signing in. The first sync reads up to a year of closed trades from the terminal, so it can take several minutes. Leave it connected and pull down to refresh.'**
+  /// **'Still syncing. The first sync reads up to a year of closed trades and takes about 10 minutes. Leave it connected and pull down to refresh.'**
   String get syncHintStalledConnecting;
 
   /// No description provided for @syncHintStalled.
@@ -3926,7 +3926,7 @@ abstract class AppLocalizations {
   /// No description provided for @syncHintConnecting.
   ///
   /// In en, this message translates to:
-  /// **'Signing in and reading your closed trades. A first sync can take a few minutes while the terminal downloads history. You can close the app: we send a notification when sync is live, or if the password is wrong.'**
+  /// **'Signing in and reading your trade history. The first sync takes about 10 minutes while a year of closed trades is downloaded. You can close the app: we send a notification when sync is live, or if the password is wrong.'**
   String get syncHintConnecting;
 
   /// No description provided for @syncHintPending.
@@ -3986,7 +3986,7 @@ abstract class AppLocalizations {
   /// No description provided for @syncConnectBody.
   ///
   /// In en, this message translates to:
-  /// **'No PC needed. Enter the account details once and every closed trade lands in your journal. The first connection can take a few minutes while we download your trade history.'**
+  /// **'No PC needed. Enter the account details exactly as your broker gave them, and every closed trade lands in your journal. The first sync takes about 10 minutes while we download your trade history.'**
   String get syncConnectBody;
 
   /// No description provided for @syncAccountNumber.
@@ -4000,6 +4000,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Investor (read-only) password'**
   String get syncInvestorPassword;
+
+  /// No description provided for @syncDetailsExact.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter them exactly as your broker sent them: the account number, the server name copied character for character, and the investor password. One wrong character and MT5 refuses the login.'**
+  String get syncDetailsExact;
+
+  /// No description provided for @syncErrorWrongPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'The investor password was rejected. Copy it straight from MT5 (Settings → your account → Change investor password) or from the email your broker sent, and try again.'**
+  String get syncErrorWrongPassword;
+
+  /// No description provided for @syncErrorServer.
+  ///
+  /// In en, this message translates to:
+  /// **'That server name was not recognised. Copy the server exactly as it appears in your broker\'s welcome email or in MT5\'s login window — it is case- and punctuation-sensitive.'**
+  String get syncErrorServer;
+
+  /// No description provided for @syncErrorPlanEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing has stopped because the plan has ended. Renew it to start syncing again — your journal keeps everything already imported.'**
+  String get syncErrorPlanEnded;
+
+  /// No description provided for @syncErrorHost.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not sign in to this account on our sync server. Your details are most likely fine — this is on our side. It retries automatically; if it stays like this, contact support.'**
+  String get syncErrorHost;
+
+  /// No description provided for @syncErrorUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'This account could not be connected. Check that the account number, server and investor password match what the broker gave you, then contact support if it keeps failing.'**
+  String get syncErrorUnknown;
 
   /// No description provided for @syncInvestorNote.
   ///
@@ -4016,7 +4052,7 @@ abstract class AppLocalizations {
   /// No description provided for @syncAfterConnect.
   ///
   /// In en, this message translates to:
-  /// **'After you connect, you can close the app. The first sync can take a few minutes, and we send a notification when it is live — or if the password is wrong.'**
+  /// **'After you connect, you can close the app. The first sync takes about 10 minutes, and we send a notification when it is live — or if the password is wrong.'**
   String get syncAfterConnect;
 
   /// No description provided for @syncUseTyped.

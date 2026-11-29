@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Juurdepääsuteenus pole veel lubatud",
   "lockMt5NeedsOverlay": "Kuvamine teiste rakenduste kohal pole veel lubatud",
   "lockMt5Allow": "Luba",
-  "languageUpdate": "Värskenda"
+  "languageUpdate": "Värskenda",
+  "syncDetailsExact": "Sisestage need täpselt nii, nagu maakler need saatis: kontonumber, serveri nimi märk-märgi haaval kopeeritult ja investori parool. Üks vale märk ja MT5 keeldub sisselogimisest.",
+  "syncErrorWrongPassword": "Investori parool lükati tagasi. Kopeerige see otse MT5-st (Seaded → teie konto → Muuda investori parooli) või maakleri saadetud e-kirjast ja proovige uuesti.",
+  "syncErrorServer": "Seda serveri nime ei tuntud ära. Kopeerige server täpselt nii, nagu see on maakleri tervituskirjas või MT5 sisselogimisaknas — suurtähed ja kirjavahemärgid loevad.",
+  "syncErrorPlanEnded": "Sünkroonimine peatus, sest pakett on lõppenud. Uuendage seda, et sünkroonimine jätkuks — päevik säilitab kõik juba imporditud andmed.",
+  "syncErrorHost": "Me ei saanud sellele kontole meie sünkroonimisserveris sisse logida. Teie andmed on tõenäoliselt korras — viga on meie poolel. Katset korratakse automaatselt; kui see püsib, võtke ühendust toega.",
+  "syncErrorUnknown": "Seda kontot ei õnnestunud ühendada. Kontrollige, kas kontonumber, server ja investori parool vastavad maakleri antud andmetele, ja kui see ikka ei õnnestu, võtke ühendust toega."
 }

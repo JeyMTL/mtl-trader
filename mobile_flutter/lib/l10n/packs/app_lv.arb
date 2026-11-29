@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Pieejamības pakalpojums vēl nav atļauts",
   "lockMt5NeedsOverlay": "Rādīšana virs citām lietotnēm vēl nav atļauta",
   "lockMt5Allow": "Atļaut",
-  "languageUpdate": "Atjaunināt"
+  "languageUpdate": "Atjaunināt",
+  "syncDetailsExact": "Ievadiet tos tieši tā, kā nosūtīja jūsu brokeris: konta numuru, servera nosaukumu precīzi pa rakstzīmei un investora paroli. Viena nepareiza rakstzīme, un MT5 atteiks pieteikšanos.",
+  "syncErrorWrongPassword": "Investora parole tika noraidīta. Nokopējiet to tieši no MT5 (Iestatījumi → jūsu konts → Mainīt investora paroli) vai no brokera nosūtītā e-pasta un mēģiniet vēlreiz.",
+  "syncErrorServer": "Servera nosaukums netika atpazīts. Nokopējiet servera nosaukumu tieši tā, kā tas redzams brokera sveiciena e-pastā vai MT5 pieteikšanās logā — tajā tiek ņemti vērā lielie un mazie burti, kā arī pieturzīmes.",
+  "syncErrorPlanEnded": "Sinhronizācija ir apturēta, jo plāna darbības termiņš ir beidzies. Atjaunojiet to, lai atsāktu sinhronizāciju — jūsu žurnālā saglabājas viss jau importētais saturiskais apjoms.",
+  "syncErrorHost": "Mums neizdevās pieteikties šajā kontā mūsu sinhronizācijas serverī. Jūsu dati visdrīzāk ir pareizi — problēma ir mūsu pusē. Mēģinājums tiks atkārtots automātiski; ja kļūda nepazūd, sazinieties ar atbalsta dienestu.",
+  "syncErrorUnknown": "Šo kontu neizdevās savienot. Pārbaudiet, vai konta numurs, serveris un investora parole atbilst brokera sniegtajai informācijai, un, ja kļūda nepazūd, sazinieties ar atbalsta dienestu."
 }

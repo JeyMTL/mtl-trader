@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Layanan aksesibilitas belum diizinkan",
   "lockMt5NeedsOverlay": "Tampilkan di atas aplikasi lain belum diizinkan",
   "lockMt5Allow": "Izinkan",
-  "languageUpdate": "Memperbarui"
+  "languageUpdate": "Memperbarui",
+  "syncDetailsExact": "Masukkan persis seperti yang dikirimkan broker Anda: nomor akun, nama server yang disalin karakter demi karakter, dan kata sandi investor. Satu karakter salah, MT5 akan menolak login.",
+  "syncErrorWrongPassword": "Kata sandi investor ditolak. Salin langsung dari MT5 (Pengaturan → akun Anda → Ubah kata sandi investor) atau dari email yang dikirim broker Anda, lalu coba lagi.",
+  "syncErrorServer": "Nama server tersebut tidak dikenali. Salin server persis seperti yang tertera di email selamat datang broker Anda atau di jendela login MT5 — nama ini peka huruf besar-kecil dan tanda baca.",
+  "syncErrorPlanEnded": "Sinkronisasi terhenti karena paket telah berakhir. Perbarui paket untuk mulai menyinkronkan lagi — jurnal Anda tetap menyimpan semua yang telah diimpor.",
+  "syncErrorHost": "Kami tidak dapat masuk ke akun ini di server sinkronisasi kami. Rincian Anda kemungkinan besar sudah benar — masalah ini ada di pihak kami. Sistem akan mencoba lagi secara otomatis; jika masalah berlanjut, hubungi dukungan.",
+  "syncErrorUnknown": "Akun ini tidak dapat dihubungkan. Pastikan nomor akun, server, dan kata sandi investor sesuai dengan yang diberikan broker, lalu hubungi dukungan jika terus gagal."
 }

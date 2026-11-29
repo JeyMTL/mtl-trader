@@ -262,6 +262,20 @@ class _SyncScreenState extends State<SyncScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// The host's recorded error, in the customer's words.
+  ///
+  /// `lastError` is the sync service talking to whoever runs it — an account
+  /// number, a slot path and `'IPC timeout'` — and showing it verbatim reads as
+  /// if the trader's details were rejected. `syncProblem` names what happened;
+  /// the raw text stays in the mail to support, where it is useful.
+  String _friendlyError(String raw) => switch (syncProblem(raw)) {
+        SyncProblem.wrongPassword => _l10n.syncErrorWrongPassword,
+        SyncProblem.server => _l10n.syncErrorServer,
+        SyncProblem.planEnded => _l10n.syncErrorPlanEnded,
+        SyncProblem.host => _l10n.syncErrorHost,
+        SyncProblem.unknown => _l10n.syncErrorUnknown,
+      };
+
   /// The sentence under the status pill.
   ///
   /// A recorded error is the only thing that actually explains a stall, so it
@@ -276,7 +290,7 @@ class _SyncScreenState extends State<SyncScreen> with WidgetsBindingObserver {
     final error = asString(_connection['lastError']);
     if (_stalled) {
       if (error != null && error.isNotEmpty) {
-        return l10n.syncHintStalledError(error);
+        return l10n.syncHintStalledError(_friendlyError(error));
       }
       // `connecting` means a slot has taken the account and is signing in, so
       // telling the trader nothing has been attempted (and to disconnect, which
@@ -290,6 +304,11 @@ class _SyncScreenState extends State<SyncScreen> with WidgetsBindingObserver {
     }
     if (_status == 'connecting') {
       return l10n.syncHintConnecting;
+    }
+    if (_status == 'failed') {
+      // The card above names the failure; "waiting for a sync session" under a
+      // rejected attempt reads as if nothing had been tried.
+      return '';
     }
     return l10n.syncHintPending;
   }
@@ -384,7 +403,7 @@ class _SyncScreenState extends State<SyncScreen> with WidgetsBindingObserver {
                   when message.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(
-                  message,
+                  _friendlyError(message),
                   style: TextStyle(
                     color: AppColors.danger,
                     fontSize: 11.5,
@@ -631,6 +650,15 @@ class _SyncScreenState extends State<SyncScreen> with WidgetsBindingObserver {
                 _l10n.syncInvestorPassword,
                 '••••••••',
                 obscure: true,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _l10n.syncDetailsExact,
+                style: TextStyle(
+                  color: AppColors.faint,
+                  fontSize: 11,
+                  height: 1.45,
+                ),
               ),
             ],
           ),

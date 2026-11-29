@@ -32,6 +32,44 @@ final RegExp _vendor = RegExp(
   caseSensitive: false,
 );
 
+/// What the sync host's recorded error actually means for the customer.
+///
+/// `mt5_connections.last_error` is written by the supervisor for whoever runs
+/// it — "no terminal could log in to XMGlobal-MT5 9 as 337339457 (C:\\MT5-Fleet
+/// \\slot-14\\terminal64.exe -> (-10005, 'IPC timeout'); …)", "password is
+/// incorrect", "the folder, not the account, refused the login". Printed
+/// verbatim it reads as if the trader's details were rejected, and names
+/// nothing they can act on.
+enum SyncProblem { wrongPassword, server, planEnded, host, unknown }
+
+SyncProblem syncProblem(String raw) {
+  final text = raw.toLowerCase();
+  bool has(String pattern) => RegExp(pattern).hasMatch(text);
+
+  if (has(r'\(402\)|upgrade_required|plan has ended|subscription')) {
+    return SyncProblem.planEnded;
+  }
+  if (has(r'password|authori[sz]|auth failed|login refused')) {
+    return SyncProblem.wrongPassword;
+  }
+  if (has(
+    r'unknown server|invalid server|cannot resolve|no such server|'
+    r'server .*not (known|found)',
+  )) {
+    return SyncProblem.server;
+  }
+  // Everything the fleet says about itself: a terminal that would not start, a
+  // folder that refused the login, a slot that timed out, a terminal still
+  // holding a different account. None of it is the trader's fault.
+  if (has(
+    r'no terminal|ipc|terminal|process create|folder|timed out|'
+    r'logged in as account|slot|host',
+  )) {
+    return SyncProblem.host;
+  }
+  return SyncProblem.unknown;
+}
+
 /// [error] as a sentence, or [fallback] when it is technical or empty.
 String friendlyError(
   Object? error, {

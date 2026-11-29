@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Erişilebilirlik hizmetine henüz izin verilmedi",
   "lockMt5NeedsOverlay": "Diğer uygulamaların üzerinde gösterme henüz izinli değil",
   "lockMt5Allow": "İzin ver",
-  "languageUpdate": "Güncelleme"
+  "languageUpdate": "Güncelleme",
+  "syncDetailsExact": "Bunları brokerinizin gönderdiği şekilde tam olarak girin: hesap numarası, karakter karakter kopyalanmış sunucu adı ve yatırımcı şifresi. Tek bir yanlış karakter MT5’in girişi reddetmesine yeter.",
+  "syncErrorWrongPassword": "Yatırımcı şifresi reddedildi. Doğrudan MT5’ten (Ayarlar → hesabınız → Yatırımcı şifresini değiştir) veya brokerinizin e-postasından kopyalayıp tekrar deneyin.",
+  "syncErrorServer": "Bu sunucu adı tanınmadı. Sunucuyu brokerinizin hoş geldin e-postasındaki veya MT5 giriş penceresindeki haliyle birebir kopyalayın — büyük/küçük harf ve noktalama önemlidir.",
+  "syncErrorPlanEnded": "Plan sona erdiği için senkronizasyon durdu. Tekrar senkronize etmek için planı yenileyin — günlüğünüz içe aktarılmış her şeyi korur.",
+  "syncErrorHost": "Bu hesaba senkronizasyon sunucumuzda giriş yapamadık. Bilgileriniz büyük olasılıkla doğru — sorun bizim tarafımızda. Otomatik olarak yeniden deneniyor; böyle devam ederse destek ekibimizle iletişime geçin.",
+  "syncErrorUnknown": "Bu hesap bağlanamadı. Hesap numarası, sunucu ve yatırımcı şifresinin brokerinizin verdiği bilgilerle eşleştiğini kontrol edin, sorun sürerse destek ekibimizle iletişime geçin."
 }

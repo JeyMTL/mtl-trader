@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Tilgjengelighetstjenesten er ikke tillatt ennå",
   "lockMt5NeedsOverlay": "Vise over andre apper er ikke tillatt ennå",
   "lockMt5Allow": "Tillat",
-  "languageUpdate": "Oppdater"
+  "languageUpdate": "Oppdater",
+  "syncDetailsExact": "Skriv dem inn nøyaktig slik megleren sendte dem: kontonummeret, servernavnet kopiert tegn for tegn og investorpassordet. Ett feil tegn og MT5 avviser innloggingen.",
+  "syncErrorWrongPassword": "Investorpassordet ble avvist. Kopier det direkte fra MT5 (Innstillinger → kontoen din → Endre investorpassord) eller fra e-posten fra megleren, og prøv igjen.",
+  "syncErrorServer": "Det servernavnet ble ikke gjenkjent. Kopier serveren nøyaktig slik den står i velkomst-e-posten fra megleren eller i innloggingsvinduet i MT5 — store og små bokstaver og tegnsetting teller.",
+  "syncErrorPlanEnded": "Synkroniseringen stoppet fordi abonnementet er utløpt. Forny det for å synkronisere igjen — journalen beholder alt som allerede er importert.",
+  "syncErrorHost": "Vi fikk ikke logget inn på denne kontoen på synkroniseringsserveren vår. Opplysningene dine er sannsynligvis riktige — feilen er på vår side. Forsøket gjentas automatisk; hvis det vedvarer, kontakt support.",
+  "syncErrorUnknown": "Denne kontoen kunne ikke kobles til. Kontroller at kontonummer, server og investorpassord stemmer med det megleren oppga, og kontakt support hvis det fortsatt feiler."
 }

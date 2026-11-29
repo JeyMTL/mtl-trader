@@ -1297,7 +1297,7 @@
   "importHowToSteps": "1. Open MetaTrader 5 → History tab.\n2. Right-click → All History, then select the trades.\n3. Right-click → Report / Export and save as CSV or the XML report (ReportHistory files).\n4. Pick that file above.",
   "importNetNote": "P&L is stored net: MT5 profit plus commission and swap. Excel .xlsx and .xls exports work too — .xls up to 4 MB is accepted, so larger ones should be saved as .xlsx or CSV.",
   "syncTitle": "MT5 Sync",
-  "syncSubmitting": "Signing in now. The first sync can take a few minutes — we will notify you when it is live.",
+  "syncSubmitting": "Signing in now. Syncing your full trade history takes about 10 minutes — we will notify you when it is live.",
   "syncDisconnectTitle": "Disconnect account?",
   "syncDisconnectBody": "We delete the stored password and stop syncing. Your trades stay in your journal.",
   "syncDisconnectAction": "Disconnect",
@@ -1344,7 +1344,7 @@
   "syncAccount": "Account",
   "syncLastTrade": "Last trade",
   "syncHintConnected": "Closed trades arrive automatically, even with the app shut.",
-  "syncHintStalledError": "Still not connected. The sync host reported: {error}",
+  "syncHintStalledError": "Still not connected. {error}",
   "@syncHintStalledError": {
     "placeholders": {
       "error": {
@@ -1352,9 +1352,9 @@
       }
     }
   },
-  "syncHintStalledConnecting": "Still signing in. The first sync reads up to a year of closed trades from the terminal, so it can take several minutes. Leave it connected and pull down to refresh.",
+  "syncHintStalledConnecting": "Still syncing. The first sync reads up to a year of closed trades and takes about 10 minutes. Leave it connected and pull down to refresh.",
   "syncHintStalled": "Still not connected after two minutes, and nothing has reported a sign-in attempt. The sync service is probably not running — start it, then disconnect here and connect again.",
-  "syncHintConnecting": "Signing in and reading your closed trades. A first sync can take a few minutes while the terminal downloads history. You can close the app: we send a notification when sync is live, or if the password is wrong.",
+  "syncHintConnecting": "Signing in and reading your trade history. The first sync takes about 10 minutes while a year of closed trades is downloaded. You can close the app: we send a notification when sync is live, or if the password is wrong.",
   "syncHintPending": "Waiting for a sync session to pick this account up. If it stays here, check the account number, server and investor password.",
   "syncMailFailed": "Could not open your mail app.",
   "syncContactSupport": "Contact support",
@@ -1371,12 +1371,18 @@
     }
   },
   "syncConnectTitle": "Connect automatically",
-  "syncConnectBody": "No PC needed. Enter the account details once and every closed trade lands in your journal. The first connection can take a few minutes while we download your trade history.",
+  "syncConnectBody": "No PC needed. Enter the account details exactly as your broker gave them, and every closed trade lands in your journal. The first sync takes about 10 minutes while we download your trade history.",
   "syncAccountNumber": "Account number",
   "syncInvestorPassword": "Investor (read-only) password",
+  "syncDetailsExact": "Enter them exactly as your broker sent them: the account number, the server name copied character for character, and the investor password. One wrong character and MT5 refuses the login.",
+  "syncErrorWrongPassword": "The investor password was rejected. Copy it straight from MT5 (Settings → your account → Change investor password) or from the email your broker sent, and try again.",
+  "syncErrorServer": "That server name was not recognised. Copy the server exactly as it appears in your broker's welcome email or in MT5's login window — it is case- and punctuation-sensitive.",
+  "syncErrorPlanEnded": "Syncing has stopped because the plan has ended. Renew it to start syncing again — your journal keeps everything already imported.",
+  "syncErrorHost": "We could not sign in to this account on our sync server. Your details are most likely fine — this is on our side. It retries automatically; if it stays like this, contact support.",
+  "syncErrorUnknown": "This account could not be connected. Check that the account number, server and investor password match what the broker gave you, then contact support if it keeps failing.",
   "syncInvestorNote": "Use the investor password, never your trading password: MT5 → Settings → your account → Change investor password. It cannot trade, it is stored encrypted, and changing it in MT5 instantly cuts our access.",
   "syncConnectAction": "Connect account",
-  "syncAfterConnect": "After you connect, you can close the app. The first sync can take a few minutes, and we send a notification when it is live — or if the password is wrong.",
+  "syncAfterConnect": "After you connect, you can close the app. The first sync takes about 10 minutes, and we send a notification when it is live — or if the password is wrong.",
   "syncUseTyped": "Use what you typed",
   "syncBrokersUnavailableTitle": "Broker list unavailable",
   "syncBrokersUnavailableBody": "Type the broker name in the field and it will be used as is.",

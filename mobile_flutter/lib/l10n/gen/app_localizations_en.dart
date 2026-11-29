@@ -2281,7 +2281,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncSubmitting =>
-      'Signing in now. The first sync can take a few minutes — we will notify you when it is live.';
+      'Signing in now. Syncing your full trade history takes about 10 minutes — we will notify you when it is live.';
 
   @override
   String get syncDisconnectTitle => 'Disconnect account?';
@@ -2373,12 +2373,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String syncHintStalledError(String error) {
-    return 'Still not connected. The sync host reported: $error';
+    return 'Still not connected. $error';
   }
 
   @override
   String get syncHintStalledConnecting =>
-      'Still signing in. The first sync reads up to a year of closed trades from the terminal, so it can take several minutes. Leave it connected and pull down to refresh.';
+      'Still syncing. The first sync reads up to a year of closed trades and takes about 10 minutes. Leave it connected and pull down to refresh.';
 
   @override
   String get syncHintStalled =>
@@ -2386,7 +2386,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncHintConnecting =>
-      'Signing in and reading your closed trades. A first sync can take a few minutes while the terminal downloads history. You can close the app: we send a notification when sync is live, or if the password is wrong.';
+      'Signing in and reading your trade history. The first sync takes about 10 minutes while a year of closed trades is downloaded. You can close the app: we send a notification when sync is live, or if the password is wrong.';
 
   @override
   String get syncHintPending =>
@@ -2420,13 +2420,37 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncConnectBody =>
-      'No PC needed. Enter the account details once and every closed trade lands in your journal. The first connection can take a few minutes while we download your trade history.';
+      'No PC needed. Enter the account details exactly as your broker gave them, and every closed trade lands in your journal. The first sync takes about 10 minutes while we download your trade history.';
 
   @override
   String get syncAccountNumber => 'Account number';
 
   @override
   String get syncInvestorPassword => 'Investor (read-only) password';
+
+  @override
+  String get syncDetailsExact =>
+      'Enter them exactly as your broker sent them: the account number, the server name copied character for character, and the investor password. One wrong character and MT5 refuses the login.';
+
+  @override
+  String get syncErrorWrongPassword =>
+      'The investor password was rejected. Copy it straight from MT5 (Settings → your account → Change investor password) or from the email your broker sent, and try again.';
+
+  @override
+  String get syncErrorServer =>
+      'That server name was not recognised. Copy the server exactly as it appears in your broker\'s welcome email or in MT5\'s login window — it is case- and punctuation-sensitive.';
+
+  @override
+  String get syncErrorPlanEnded =>
+      'Syncing has stopped because the plan has ended. Renew it to start syncing again — your journal keeps everything already imported.';
+
+  @override
+  String get syncErrorHost =>
+      'We could not sign in to this account on our sync server. Your details are most likely fine — this is on our side. It retries automatically; if it stays like this, contact support.';
+
+  @override
+  String get syncErrorUnknown =>
+      'This account could not be connected. Check that the account number, server and investor password match what the broker gave you, then contact support if it keeps failing.';
 
   @override
   String get syncInvestorNote =>
@@ -2437,7 +2461,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncAfterConnect =>
-      'After you connect, you can close the app. The first sync can take a few minutes, and we send a notification when it is live — or if the password is wrong.';
+      'After you connect, you can close the app. The first sync takes about 10 minutes, and we send a notification when it is live — or if the password is wrong.';
 
   @override
   String get syncUseTyped => 'Use what you typed';

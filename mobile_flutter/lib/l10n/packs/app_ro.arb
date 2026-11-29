@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Serviciul de accesibilitate nu este încă permis",
   "lockMt5NeedsOverlay": "Afișarea peste alte aplicații nu este încă permisă",
   "lockMt5Allow": "Permite",
-  "languageUpdate": "Actualizare"
+  "languageUpdate": "Actualizare",
+  "syncDetailsExact": "Introdu-le exact cum ți le-a trimis brokerul: numărul contului, numele serverului copiat caracter cu caracter și parola de investitor. Un singur caracter greșit și MT5 refuză autentificarea.",
+  "syncErrorWrongPassword": "Parola de investitor a fost respinsă. Copiaz-o direct din MT5 (Setări → contul tău → Schimbă parola de investitor) sau din e-mailul trimis de broker și încearcă din nou.",
+  "syncErrorServer": "Numele acelui server nu a fost recunoscut. Copiază serverul exact cum apare în e-mailul de bun venit al brokerului sau în fereastra de autentificare din MT5 — majusculele și semnele contează.",
+  "syncErrorPlanEnded": "Sincronizarea s-a oprit pentru că abonamentul a expirat. Reînnoiește-l pentru a relua sincronizarea — jurnalul păstrează tot ce a fost deja importat.",
+  "syncErrorHost": "Nu am putut intra în acest cont pe serverul nostru de sincronizare. Datele tale sunt probabil corecte — problema este la noi. Încercarea se repetă automat; dacă rămâne așa, contactează suportul.",
+  "syncErrorUnknown": "Acest cont nu a putut fi conectat. Verifică dacă numărul contului, serverul și parola de investitor corespund celor date de broker, apoi contactează suportul dacă problema persistă."
 }

@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Servicio de accesibilidad aún no permitido",
   "lockMt5NeedsOverlay": "Mostrar sobre otras apps aún no permitido",
   "lockMt5Allow": "Permitir",
-  "languageUpdate": "Actualizar"
+  "languageUpdate": "Actualizar",
+  "syncDetailsExact": "Introdúcelos exactamente como te los envió tu bróker: el número de cuenta, el nombre del servidor copiado carácter por carácter y la contraseña de inversor. Un solo carácter incorrecto y MT5 rechazará el inicio de sesión.",
+  "syncErrorWrongPassword": "Se ha rechazado la contraseña de inversor. Cópiala directamente de MT5 (Ajustes → tu cuenta → Cambiar contraseña de inversor) o del correo electrónico que te envió tu bróker e inténtalo de nuevo.",
+  "syncErrorServer": "No se ha reconocido ese nombre de servidor. Copia el servidor tal cual aparece en el correo de bienvenida de tu bróker o en la ventana de inicio de sesión de MT5; distingue entre mayúsculas, minúsculas y signos de puntuación.",
+  "syncErrorPlanEnded": "La sincronización se ha detenido porque el plan ha finalizado. Renuévalo para volver a sincronizar; tu diario conserva todo lo que ya se importó.",
+  "syncErrorHost": "No hemos podido iniciar sesión en esta cuenta en nuestro servidor de sincronización. Lo más probable es que tus datos estén bien; es un problema de nuestro lado. Se reintentará automáticamente; si continúa así, contacta con soporte.",
+  "syncErrorUnknown": "No se ha podido conectar esta cuenta. Comprueba que el número de cuenta, el servidor y la contraseña de inversor coincidan con los datos proporcionados por tu bróker y contacta con soporte si el problema persiste."
 }

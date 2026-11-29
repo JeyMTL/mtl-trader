@@ -879,5 +879,11 @@
   "lockMt5NeedsA11y": "Serviço de acessibilidade ainda não permitido",
   "lockMt5NeedsOverlay": "Mostrar sobre outras apps ainda não permitido",
   "lockMt5Allow": "Permitir",
-  "languageUpdate": "Atualizar"
+  "languageUpdate": "Atualizar",
+  "syncDetailsExact": "Introduza-os exatamente como o seu broker os enviou: o número da conta, o nome do servidor copiado carácter a carácter e a palavra-passe de investidor. Um carácter errado e o MT5 recusa a entrada.",
+  "syncErrorWrongPassword": "A palavra-passe de investidor foi rejeitada. Copie-a diretamente do MT5 (Definições → a sua conta → Alterar palavra-passe de investidor) ou do e-mail do seu broker e tente novamente.",
+  "syncErrorServer": "Esse nome de servidor não foi reconhecido. Copie o servidor exatamente como aparece no e-mail de boas-vindas do broker ou na janela de entrada do MT5 — maiúsculas e pontuação contam.",
+  "syncErrorPlanEnded": "A sincronização parou porque o plano terminou. Renove-o para voltar a sincronizar — o seu diário mantém tudo o que já foi importado.",
+  "syncErrorHost": "Não conseguimos entrar nesta conta no nosso servidor de sincronização. Os seus dados estão provavelmente corretos — o problema é do nosso lado. A tentativa repete-se automaticamente; se continuar assim, contacte o suporte.",
+  "syncErrorUnknown": "Não foi possível ligar esta conta. Verifique se o número da conta, o servidor e a palavra-passe de investidor correspondem ao que o broker forneceu e contacte o suporte se continuar a falhar."
 }
