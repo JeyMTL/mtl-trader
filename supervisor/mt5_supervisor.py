@@ -2019,6 +2019,9 @@ LOGIN_BUTTON_TEXTS = (
 # every other dialog a terminal can have open.
 EDIT_PASSWORD_STYLE = 0x0020
 WM_COMMAND = 0x0111
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
+VK_RETURN = 0x0D
 BM_CLICK = 0x00F5
 GWL_STYLE = -16
 # Filled in on first use by `_user32()`.
@@ -2148,6 +2151,34 @@ def _control_text(user32, hwnd, limit=512):
     return buffer.value
 
 
+def merge_nested_groups(fields, parent_of):
+    """Group fields by the outermost container that also holds fields.
+
+    Grouping by the immediate parent is wrong for MT5's own Login box: the
+    account number sits in an editable combo box, and a combo's text control is
+    a child of the combo, not of the dialog. That split the real box into a
+    one-field combo and a one-field dialog, neither of which looks like a login
+    box, so nothing was ever typed into it. Walking each group up to the highest
+    ancestor that holds fields puts them back together and leaves sibling
+    dialogs — where the password belongs to one and the account to another —
+    apart.
+
+    `parent_of(hwnd)` returns the parent, or a falsy value at the top.
+    """
+    merged = {}
+    for owner, edits in fields.items():
+        highest = owner
+        walked = {owner}
+        node = parent_of(owner)
+        while node and node not in walked:
+            walked.add(node)
+            if node in fields:
+                highest = node
+            node = parent_of(node)
+        merged.setdefault(highest, []).extend(edits)
+    return merged
+
+
 def _terminal_windows(path):
     """The windows of the terminal at `path` that hold fields, with their fields.
 
@@ -2257,6 +2288,7 @@ def _terminal_windows(path):
             entry = {
                 "hwnd": hwnd,
                 "kind": "edit" if "edit" in lowered else "button",
+                "class": class_name(hwnd),
                 "text": text(hwnd),
                 "top": box.top,
                 "left": box.left,
@@ -2294,6 +2326,10 @@ def _terminal_windows(path):
                     buttons.append((parent, entry))
             if not fields:
                 return True
+            # The account field of MT5's own Login box lives inside a combo box,
+            # so its immediate parent is the combo rather than the dialog; see
+            # `merge_nested_groups`.
+            fields = merge_nested_groups(fields, user32.GetParent)
             for owner, edits in fields.items():
                 # The confirm button can sit under a nested panel, so a dialog
                 # with no button of its own takes the window's buttons.
@@ -2316,6 +2352,55 @@ def _terminal_windows(path):
     except Exception as error:  # noqa: BLE001 - a missing box is not a failure
         print(f"  [warn] could not look for a login box at {path}: {error}", flush=True)
         return []
+
+
+def print_terminal_windows(path):
+    """Print what one terminal's windows look like, for a login-box diagnosis.
+
+    Read-only: nothing is typed and nothing is pressed, so it is safe to run
+    while the box is on screen and a customer is waiting on it. This is what
+    answers "why was the box not filled" on a host nobody can debug from here:
+    it shows the dialog's class, every field with its coordinates and whether it
+    is masked, every button, and which of them the picker would drive.
+
+    Run it as `python mt5_supervisor.py --dump-windows <terminal64.exe>`.
+    """
+    windows = _terminal_windows(path)
+    print(
+        f"windows on {path}: {len(windows)} with a field or a button",
+        flush=True,
+    )
+    for window in windows:
+        print(
+            f"  window {window['hwnd']} class={window['class']!r} "
+            f"title={window['title']!r}",
+            flush=True,
+        )
+        for field in window["edits"]:
+            held = "<masked>" if field.get("password") else repr(field.get("text", ""))
+            print(
+                f"    field {field['hwnd']} class={field.get('class')!r} "
+                f"top={field['top']} left={field['left']} text={held}",
+                flush=True,
+            )
+        for button in window["buttons"]:
+            print(
+                f"    button {button['hwnd']} class={button.get('class')!r} "
+                f"text={button.get('text', '')!r}",
+                flush=True,
+            )
+    chosen = pick_login_dialog(windows)
+    if not chosen:
+        print("  picked: nothing", flush=True)
+        return windows
+    button = chosen["button"]
+    print(
+        f"  picked: window {chosen['hwnd']}, account {chosen['login']['hwnd']}, "
+        f"password {chosen['password']['hwnd']}, "
+        f"button {button['hwnd'] if button else None}",
+        flush=True,
+    )
+    return windows
 
 
 def attach_to_signed_in_terminal(path, login, portable, seconds=45):
@@ -2374,6 +2459,21 @@ def fill_login_dialog(path, login, password, server="", timeout=12, windows=None
         windows = _terminal_windows(path)
     dialog = pick_login_dialog(windows, login, server)
     if not dialog:
+        # A masked field that could not be paired with an account field is the
+        # one silent case: the box is on screen, was not recognised, and the
+        # account is restarted with its credentials on the command line instead.
+        # No masked field at all is the ordinary path - most failures are the
+        # network, not the Login box - and says nothing.
+        if any(
+            any(entry.get("password") for entry in window.get("edits") or [])
+            for window in windows
+        ):
+            print(
+                f"  [warn] a password box on the terminal at {path} was not "
+                "recognised as MT5's login box; the account is started with its "
+                "credentials on the command line instead",
+                flush=True,
+            )
         return False
     user32 = _user32()
     login_hwnd = dialog["login"]["hwnd"]
@@ -2419,12 +2519,24 @@ def fill_login_dialog(path, login, password, server="", timeout=12, windows=None
         )
         return False
     button = dialog.get("button")
-    if button is not None and user32.IsWindowEnabled(button["hwnd"]):
+    pressed_button = button is not None and bool(
+        user32.IsWindowEnabled(button["hwnd"])
+    )
+    if pressed_button:
         user32.SendMessageW(button["hwnd"], BM_CLICK, 0, 0)
     else:
         # A disabled button ignores BM_CLICK, and a box without one still takes
         # Enter, which is what IDOK is.
         user32.SendMessageW(dialog["hwnd"], WM_COMMAND, 1, 0)
+        # A window that draws its own confirm button may ignore WM_COMMAND. Press
+        # Enter in the password field - where the customer would press it - but
+        # only when there was no real button to click: if a real button was
+        # clicked and the box stayed open, the details were refused, and pressing
+        # again would spend a second attempt on the same guess.
+        time.sleep(1.5)
+        if user32.IsWindowVisible(dialog["hwnd"]):
+            user32.SendMessageW(password_hwnd, WM_KEYDOWN, VK_RETURN, 0)
+            user32.SendMessageW(password_hwnd, WM_KEYUP, VK_RETURN, 0)
     deadline = time.monotonic() + max(1.0, float(timeout))
     while time.monotonic() < deadline:
         # Hidden counts as gone: MT5 can hide the box instead of destroying it,
@@ -2439,7 +2551,12 @@ def fill_login_dialog(path, login, password, server="", timeout=12, windows=None
         time.sleep(0.5)
     print(
         f"  [warn] MT5's login box at {path} stayed open after it was filled; "
-        "the login it wants is not this account's password",
+        + (
+            "the login it wants is not this account's password"
+            if pressed_button
+            else "it has no confirm button this could find and Enter did not "
+            "close it, so the details may not be the ones it wants"
+        ),
         flush=True,
     )
     return False
@@ -5040,7 +5157,19 @@ def run_fleet():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
+    parser.add_argument(
+        "--dump-windows",
+        metavar="TERMINAL",
+        default="",
+        help="print a terminal's windows and fields, then exit (read-only)",
+    )
     args = parser.parse_args()
+
+    if args.dump_windows:
+        # Before check_config and the instance lock: reading windows needs no
+        # credentials, and this has to work while the real supervisor is running.
+        print_terminal_windows(args.dump_windows)
+        return 0
 
     check_config()
     lock = acquire_instance_lock()

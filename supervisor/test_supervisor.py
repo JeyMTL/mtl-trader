@@ -2260,6 +2260,119 @@ class LoginDialogTests(unittest.TestCase):
         self.assertEqual(dialog["login"]["hwnd"], 11)
 
 
+class LoginBoxGroupingTests(unittest.TestCase):
+    """MT5's account field is inside a combo box, not directly in the dialog.
+
+    The host's own Login box puts the account number in an editable combo, whose
+    text control is a child of the combo rather than of the dialog. Grouping
+    fields by their immediate parent therefore split that box into a one-field
+    combo and a one-field dialog, neither of which passed the two-field test, so
+    the box on screen was never recognised and nothing was typed into it.
+    """
+
+    FIELDS = {
+        21: [{"hwnd": 11, "top": 40, "left": 90, "text": "337339457"}],
+        1: [{"hwnd": 12, "top": 70, "left": 90, "text": "", "password": True}],
+        22: [{"hwnd": 13, "top": 100, "left": 90, "text": "XMGlobal-MT5 9"}],
+    }
+    PARENTS = {21: 1, 1: 0, 22: 1}
+
+    def merged(self, fields=None, parents=None):
+        parents = parents or self.PARENTS
+        return sup.merge_nested_groups(
+            dict(fields or self.FIELDS), lambda hwnd: parents.get(hwnd, 0)
+        )
+
+    def test_a_field_inside_a_combo_joins_the_dialog_it_sits_in(self):
+        merged = self.merged()
+
+        self.assertEqual(list(merged), [1])
+        self.assertEqual([entry["hwnd"] for entry in merged[1]], [11, 12, 13])
+
+    def test_the_merged_box_is_the_one_it_types_into(self):
+        merged = self.merged()
+
+        dialog = sup.pick_login_dialog(
+            [
+                {
+                    "hwnd": 1,
+                    "title": "Login",
+                    "visible": True,
+                    "edits": merged[1],
+                    "buttons": [{"hwnd": 14, "text": "OK", "visible": True}],
+                }
+            ]
+        )
+
+        self.assertEqual(dialog["login"]["hwnd"], 11)
+        self.assertEqual(dialog["password"]["hwnd"], 12)
+        self.assertEqual(dialog["button"]["hwnd"], 14)
+
+    def test_one_windows_two_dialogs_are_not_merged_together(self):
+        # Merging by ancestry must not reach across siblings: two boxes side by
+        # side keep their own account and password fields.
+        fields = {
+            31: [{"hwnd": 41, "top": 10, "left": 10, "text": ""}],
+            32: [{"hwnd": 42, "top": 40, "left": 10, "text": "", "password": True}],
+        }
+
+        merged = self.merged(fields=fields, parents={31: 10, 32: 10})
+
+        self.assertEqual(sorted(merged), [31, 32])
+        self.assertEqual([entry["hwnd"] for entry in merged[31]], [41])
+        self.assertEqual([entry["hwnd"] for entry in merged[32]], [42])
+
+
+class WindowDumpTests(unittest.TestCase):
+    """What `--dump-windows` prints, which is how a host is diagnosed by hand."""
+
+    def test_it_names_the_window_the_picker_would_drive(self):
+        window = {
+            "hwnd": 1,
+            "title": "Login",
+            "class": "#32770",
+            "visible": True,
+            "edits": [
+                {
+                    "hwnd": 11,
+                    "class": "Edit",
+                    "top": 40,
+                    "left": 90,
+                    "text": "337339457",
+                },
+                {
+                    "hwnd": 12,
+                    "class": "Edit",
+                    "top": 70,
+                    "left": 90,
+                    "text": "",
+                    "password": True,
+                },
+            ],
+            "buttons": [
+                {"hwnd": 13, "class": "Button", "text": "OK", "visible": True}
+            ],
+        }
+        out = io.StringIO()
+
+        with mock.patch.object(sup, "_terminal_windows", lambda _path: [window]), \
+                contextlib.redirect_stdout(out):
+            sup.print_terminal_windows(r"C:\MT5-Fleet\slot-01\terminal64.exe")
+
+        printed = out.getvalue()
+        self.assertIn("picked: window 1, account 11, password 12, button 13", printed)
+        self.assertIn("<masked>", printed)
+
+    def test_it_says_so_when_the_picker_finds_nothing(self):
+        out = io.StringIO()
+
+        with mock.patch.object(sup, "_terminal_windows", lambda _path: []), \
+                contextlib.redirect_stdout(out):
+            sup.print_terminal_windows(r"C:\MT5-Fleet\slot-01\terminal64.exe")
+
+        self.assertIn("picked: nothing", out.getvalue())
+
+
 class SignedInAttachTests(unittest.TestCase):
     """Attaching after MT5 signed in from its own Login box.
 
@@ -2482,18 +2595,77 @@ class FillLoginBoxTests(unittest.TestCase):
 
     def test_a_window_without_fields_is_never_touched(self):
         fake = self.FakeUser32()
+        out = io.StringIO()
 
         sup._USER32 = fake
-        result = sup.fill_login_dialog(
-            r"C:\MT5-Fleet\slot-01\terminal64.exe",
-            337339457,
-            "invest0r-pw",
-            "XMGlobal-MT5 9",
-            windows=[{"hwnd": 900, "title": "EURUSD,H1", "edits": [], "buttons": []}],
-        )
+        with contextlib.redirect_stdout(out):
+            result = sup.fill_login_dialog(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe",
+                337339457,
+                "invest0r-pw",
+                "XMGlobal-MT5 9",
+                windows=[
+                    {"hwnd": 900, "title": "EURUSD,H1", "edits": [], "buttons": []}
+                ],
+            )
 
         self.assertFalse(result)
         self.assertEqual(fake.writes, [])
+        # No masked field means this was never a login box - most failures are
+        # the network - so the fallback stays quiet.
+        self.assertNotIn("password box", out.getvalue())
+
+    def test_a_password_box_it_cannot_pair_says_so(self):
+        # A box on screen that was not recognised is the silent half of the
+        # fallback: the terminal is restarted with the account on its command
+        # line and nothing else would explain it.
+        fake = self.FakeUser32()
+        out = io.StringIO()
+        lone = {
+            "hwnd": 900,
+            "title": "Login",
+            "edits": [
+                {"hwnd": 901, "top": 70, "left": 10, "text": "", "password": True}
+            ],
+            "buttons": [{"hwnd": 902, "text": "OK", "visible": True}],
+        }
+
+        sup._USER32 = fake
+        with contextlib.redirect_stdout(out):
+            result = sup.fill_login_dialog(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe",
+                337339457,
+                "invest0r-pw",
+                "XMGlobal-MT5 9",
+                windows=[lone],
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(fake.writes, [])
+        self.assertIn("was not recognised as MT5's login box", out.getvalue())
+
+    def test_a_box_without_a_confirm_button_also_takes_enter(self):
+        # MT5 draws its own dialog. A box whose confirm button is not a real
+        # Button never sees BM_CLICK, and WM_COMMAND alone can be ignored, so
+        # the press the customer would make in the password field is sent too.
+        self.dialog["buttons"] = []
+        fake = self.FakeUser32(closes=False)
+        clock = iter(range(0, 100, 2))
+
+        sup._USER32 = fake
+        with mock.patch.object(sup.time, "monotonic", lambda: next(clock)), \
+                mock.patch.object(sup.time, "sleep", lambda _s: None):
+            result = sup.fill_login_dialog(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe",
+                337339457,
+                "invest0r-pw",
+                "XMGlobal-MT5 9",
+                timeout=12,
+                windows=[self.dialog],
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(fake.pressed, [500, 502, 502])
 
 
 class RetiredFolderTests(unittest.TestCase):
