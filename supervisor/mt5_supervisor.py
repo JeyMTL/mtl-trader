@@ -2573,14 +2573,26 @@ def fill_login_dialog(
             )
             return True
         time.sleep(0.5)
+    if pressed_button:
+        # A real button was clicked with both fields filled and the box stayed
+        # open: the broker refused the account and password it was given. That is
+        # the customer's to fix, not the folder's, so it stops here. Returning
+        # False sent it on to a command-line start, then to the next slot and the
+        # next folder - one refused login retiring folder after folder, which is
+        # exactly what the fleet did when a customer's first slot could not sign
+        # in.
+        print(
+            f"  [login] MT5's login box at {path} refused the account and "
+            "password that were typed into it",
+            flush=True,
+        )
+        raise WrongPassword(
+            f"{WRONG_PASSWORD_MESSAGE} for account {login} on {server}"
+        )
     print(
-        f"  [warn] MT5's login box at {path} stayed open after it was filled; "
-        + (
-            "the login it wants is not this account's password"
-            if pressed_button
-            else "it has no confirm button this could find and Enter did not "
-            "close it, so the details may not be the ones it wants"
-        ),
+        f"  [warn] MT5's login box at {path} stayed open after it was filled and "
+        "Enter was sent; it has no confirm button this could find, so the details "
+        "may not be the ones it wants",
         flush=True,
     )
     return False
@@ -3298,6 +3310,39 @@ def release_quarantined(quarantined, terminals):
     return released
 
 
+def close_slot_terminal(path):
+    """Close a terminal left running in a slot folder, keeping only a good login.
+
+    A terminal parked on MT5's Login box holds the account it could NOT
+    authorise. MT5 saves that account without the password, so its file must not
+    become this folder's seed or the host's shared login: adopting it is how one
+    customer's refused login booted the next slot into the same box, and the one
+    after that - a failure walking the fleet.
+
+    Returns whether the terminal was closed. A terminal that survived every
+    attempt keeps all its files: rewriting them under a live process is how a
+    folder is made unusable for every account, not just the failed one.
+    """
+    parked = bool(pick_login_dialog(_terminal_windows(path)))
+    if not stop_terminal_process(path):
+        return False
+    if parked:
+        forget_slot_login(path)
+        print(
+            f"  [login] {path} was on MT5's Login box; the account it saved is "
+            "not kept or shared with the fleet",
+            flush=True,
+        )
+        return True
+    # The file it just flushed is the host's best evidence of a login MT5 will
+    # take, so keep it for folders that have never authenticated. That file is
+    # also the state this folder can still log in from, so the fallback must not
+    # stay at the pre-run snapshot and undo a working login.
+    publish_login(path)
+    refresh_slot_seed(path)
+    return True
+
+
 def open_session(row, terminal=None, reuse_running=False):
     """Attach to MT5 and log in, trying every installed terminal until one can.
 
@@ -3346,17 +3391,7 @@ def open_session(row, terminal=None, reuse_running=False):
                 print(f"  reusing the terminal still running from {path}")
             else:
                 print(f"  closing the terminal already running from {path}")
-                if stop_terminal_process(path):
-                    # The file it just flushed is the host's best evidence of a
-                    # login MT5 will take, so keep it for folders that have
-                    # never authenticated. Before the seed is refreshed below,
-                    # or the two copies are identical and there is nothing to
-                    # publish.
-                    publish_login(path)
-                    # That file is also the state this folder can still log in
-                    # from, so the fallback must not stay at the pre-run
-                    # snapshot and undo a working login.
-                    refresh_slot_seed(path)
+                if close_slot_terminal(path):
                     # Its server list is whole now too, so what this folder
                     # learned goes to the host and the host's comes back.
                     share_servers(path)

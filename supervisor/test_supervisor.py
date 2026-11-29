@@ -2260,6 +2260,73 @@ class LoginDialogTests(unittest.TestCase):
         self.assertEqual(dialog["login"]["hwnd"], 11)
 
 
+class CloseSlotTerminalTests(unittest.TestCase):
+    """What is kept from a terminal a slot closes before its next attempt.
+
+    A folder parked on MT5's Login box holds the account it could not authorise:
+    MT5 saves that account without the password. Publishing that file is how one
+    customer's refused login reached every other slot, so what is kept from a
+    close has to depend on what that terminal was showing.
+    """
+
+    PATH = r"C:\MT5-Fleet\slot-01\terminal64.exe"
+
+    def close(self, windows, closed=True):
+        calls = {}
+        out = io.StringIO()
+        with mock.patch.object(sup, "_terminal_windows", lambda _p: windows), \
+                mock.patch.object(sup, "stop_terminal_process", lambda _p: closed), \
+                mock.patch.object(sup, "publish_login") as publish, \
+                mock.patch.object(sup, "refresh_slot_seed") as seed, \
+                mock.patch.object(sup, "forget_slot_login") as forget, \
+                contextlib.redirect_stdout(out):
+            result = sup.close_slot_terminal(self.PATH)
+        calls["publish"] = publish.call_count
+        calls["seed"] = seed.call_count
+        calls["forget"] = forget.call_count
+        calls["out"] = out.getvalue()
+        return result, calls
+
+    def box(self):
+        return {
+            "hwnd": 1,
+            "title": "Login",
+            "visible": True,
+            "edits": [
+                {"hwnd": 11, "top": 40, "left": 10, "text": "337339457"},
+                {"hwnd": 12, "top": 70, "left": 10, "text": "", "password": True},
+            ],
+            "buttons": [{"hwnd": 13, "text": "OK", "visible": True}],
+        }
+
+    def test_a_folder_on_the_login_box_teaches_the_fleet_nothing(self):
+        result, calls = self.close([self.box()])
+
+        self.assertTrue(result)
+        self.assertEqual(calls["publish"], 0)
+        self.assertEqual(calls["seed"], 0)
+        self.assertEqual(calls["forget"], 1)
+        self.assertIn("was on MT5's Login box", calls["out"])
+
+    def test_a_folder_that_could_log_in_still_teaches_the_fleet(self):
+        chart = {"hwnd": 2, "title": "EURUSD,H1", "edits": [], "buttons": []}
+
+        result, calls = self.close([chart])
+
+        self.assertTrue(result)
+        self.assertEqual(calls["publish"], 1)
+        self.assertEqual(calls["seed"], 1)
+        self.assertEqual(calls["forget"], 0)
+
+    def test_a_terminal_that_will_not_close_keeps_its_files_alone(self):
+        result, calls = self.close([self.box()], closed=False)
+
+        self.assertFalse(result)
+        self.assertEqual(calls["publish"], 0)
+        self.assertEqual(calls["seed"], 0)
+        self.assertEqual(calls["forget"], 0)
+
+
 class LoginBoxGroupingTests(unittest.TestCase):
     """MT5's account field is inside a combo box, not directly in the dialog.
 
@@ -2572,7 +2639,13 @@ class FillLoginBoxTests(unittest.TestCase):
 
         self.assertEqual(fake.pressed, [])
 
-    def test_a_box_that_stays_open_is_reported_as_refused(self):
+    def test_a_box_that_stays_open_is_the_password_problem_it_is(self):
+        # Both fields were filled and the real button was clicked, so a box that
+        # stays open means the broker refused those details. Returning that as a
+        # plain "could not log in" sent the account on to the next slot, which
+        # then failed the same way and was retired for it - one refused login
+        # walking the fleet. It is the customer's credential, and saying so is
+        # what stops the walk.
         fake = self.FakeUser32()
         fake.visible = True
         fake.closes = False
@@ -2580,8 +2653,9 @@ class FillLoginBoxTests(unittest.TestCase):
 
         sup._USER32 = fake
         with mock.patch.object(sup.time, "monotonic", lambda: next(clock)), \
-                mock.patch.object(sup.time, "sleep", lambda _s: None):
-            result = sup.fill_login_dialog(
+                mock.patch.object(sup.time, "sleep", lambda _s: None), \
+                self.assertRaises(sup.WrongPassword) as raised:
+            sup.fill_login_dialog(
                 r"C:\MT5-Fleet\slot-01\terminal64.exe",
                 337339457,
                 "invest0r-pw",
@@ -2590,8 +2664,10 @@ class FillLoginBoxTests(unittest.TestCase):
                 windows=[self.dialog],
             )
 
-        self.assertFalse(result)
         self.assertEqual(fake.pressed, [503])
+        self.assertIn(sup.WRONG_PASSWORD_MESSAGE, str(raised.exception))
+        self.assertTrue(sup.is_wrong_password(raised.exception))
+        self.assertFalse(sup.is_folder_failure(raised.exception))
 
     def test_a_window_without_fields_is_never_touched(self):
         fake = self.FakeUser32()
