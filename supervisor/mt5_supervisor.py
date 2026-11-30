@@ -2011,9 +2011,99 @@ WM_KEYDOWN = 0x0100
 WM_KEYUP = 0x0101
 VK_RETURN = 0x0D
 BM_CLICK = 0x00F5
+BM_GETCHECK = 0x00F0
+BST_CHECKED = 1
+# BS_CHECKBOX, BS_AUTOCHECKBOX, BS_3STATE, BS_AUTO3STATE: the low four bits of a
+# button's style are its type. Anything else is a push button, a radio button or
+# a split button, and must never be clicked as a checkbox.
+CHECKBOX_STYLES = (0x0002, 0x0003, 0x0005, 0x0006)
+# What MT5 calls the box that keeps the login, in the builds seen on this host. A
+# trailing colon is stripped before the comparison.
+SAVE_PASSWORD_TEXTS = (
+    "save password",
+    "save the password",
+    "remember password",
+)
 GWL_STYLE = -16
 # Filled in on first use by `_user32()`.
 _USER32 = None
+
+
+def is_checkbox_style(style):
+    """Whether a button's style says it is a checkbox.
+
+    MT5 draws its Login box with plain `Button` controls, so the checkbox and the
+    Login button arrive through the same collection. The style is what tells them
+    apart: clicking a push button as if it were a checkbox would press Login
+    twice, and reading a push button's "check state" always answers unchecked.
+    """
+    try:
+        return (int(style) & 0x000F) in CHECKBOX_STYLES
+    except (TypeError, ValueError):
+        return False
+
+
+def save_password_box(dialog):
+    """The control in MT5's login box that keeps the login for the next start.
+
+    A slot is the account's for as long as its plan runs, and its folder boots
+    the saved account on every restart. Without this ticked, MT5 signs in for the
+    session and keeps nothing: the next start comes back to the Login box - or to
+    a sign-in that only lasts until the terminal closes - which is the difference
+    between a slot that reconnects on its own and one that waits for a password.
+    """
+    for control in dialog.get("checkboxes") or ():
+        if not control.get("visible", True) or not control.get("checkbox"):
+            continue
+        label = str(control.get("text", "")).strip().lower().rstrip(":")
+        if label in SAVE_PASSWORD_TEXTS:
+            return control
+    return None
+
+
+def ensure_saved_login(user32, dialog, path):
+    """Tick "Save password" in a login box before Login is pressed.
+
+    Returns True when the box is ticked afterwards (by this or already), False
+    when there is nothing this could tick. Nothing is guessed: an unreadable
+    state is left alone, because clicking a checkbox whose state cannot be read
+    might just as easily untick the login the customer already had, and pressing
+    Login is not the place to find out.
+    """
+    control = save_password_box(dialog)
+    if control is None:
+        print(
+            f"  [warn] no \"Save password\" control in MT5's login box at {path}; "
+            "this login is not kept for the slot's next start",
+            flush=True,
+        )
+        return False
+    hwnd = control["hwnd"]
+    state = user32.SendMessageW(hwnd, BM_GETCHECK, 0, 0)
+    if state == BST_CHECKED:
+        return True
+    if state != 0:
+        print(
+            f"  [warn] the \"Save password\" control in MT5's login box at {path} "
+            f"reports state {state}; it is left alone, so the login may not be "
+            "kept for the slot's next start",
+            flush=True,
+        )
+        return False
+    user32.SendMessageW(hwnd, BM_CLICK, 0, 0)
+    if user32.SendMessageW(hwnd, BM_GETCHECK, 0, 0) != BST_CHECKED:
+        print(
+            f"  [warn] MT5's \"Save password\" control at {path} did not stay "
+            "ticked; the login may not be kept for the slot's next start",
+            flush=True,
+        )
+        return False
+    print(
+        f"  [login] ticked \"Save password\" in MT5's login box at {path}, so "
+        "this slot boots this account on its next start",
+        flush=True,
+    )
+    return True
 
 
 def pick_login_dialog(windows, login=None, server=""):
@@ -2083,6 +2173,13 @@ def pick_login_dialog(windows, login=None, server=""):
                     "login": login_field,
                     "password": password,
                     "button": button,
+                    # Kept whole: "Save password" is one of these, and the one
+                    # thing that makes the slot remember who it signed in as.
+                    "checkboxes": [
+                        b
+                        for b in window.get("buttons", ())
+                        if b.get("visible", True) and b.get("checkbox")
+                    ],
                 },
             )
     return best[1] if best else None
@@ -2273,6 +2370,7 @@ def _terminal_windows(path):
                 return None
             box = wintypes.RECT()
             user32.GetWindowRect(hwnd, ctypes.byref(box))
+            style = user32.GetWindowLongW(hwnd, GWL_STYLE)
             entry = {
                 "hwnd": hwnd,
                 "kind": "edit" if "edit" in lowered else "button",
@@ -2283,9 +2381,9 @@ def _terminal_windows(path):
                 "visible": True,
             }
             if entry["kind"] == "edit":
-                entry["password"] = bool(
-                    user32.GetWindowLongW(hwnd, GWL_STYLE) & EDIT_PASSWORD_STYLE
-                )
+                entry["password"] = bool(style & EDIT_PASSWORD_STYLE)
+            else:
+                entry["checkbox"] = is_checkbox_style(style)
             return entry
 
         def visit(hwnd, _lparam):
@@ -2342,6 +2440,14 @@ def _terminal_windows(path):
         return []
 
 
+def checked_state(hwnd):
+    """Whether a checkbox control is ticked, for the read-only window dump."""
+    try:
+        return bool(_user32().SendMessageW(hwnd, BM_GETCHECK, 0, 0) == BST_CHECKED)
+    except Exception:  # noqa: BLE001 - a diagnostic line is not worth a failure
+        return False
+
+
 def print_terminal_windows(path):
     """Print what one terminal's windows look like, for a login-box diagnosis.
 
@@ -2372,9 +2478,13 @@ def print_terminal_windows(path):
                 flush=True,
             )
         for button in window["buttons"]:
+            kind = "checkbox" if button.get("checkbox") else "button"
+            state = ""
+            if button.get("checkbox"):
+                state = f" state={'checked' if checked_state(button['hwnd']) else 'unchecked'}"
             print(
-                f"    button {button['hwnd']} class={button.get('class')!r} "
-                f"text={button.get('text', '')!r}",
+                f"    {kind} {button['hwnd']} class={button.get('class')!r} "
+                f"text={button.get('text', '')!r}{state}",
                 flush=True,
             )
     chosen = pick_login_dialog(windows)
@@ -2530,6 +2640,12 @@ def fill_login_dialog(
             flush=True,
         )
         return False
+    # Before Login is pressed: MT5 writes the account file when the sign-in is
+    # accepted, and only for a box that was ticked when it was. A slot is the
+    # customer's permanently now, so the login it keeps is what makes the next
+    # start - of the terminal or of the whole supervisor - land on its account
+    # instead of on MT5's Login box.
+    ensure_saved_login(user32, dialog, path)
     button = dialog.get("button")
     pressed_button = button is not None and bool(
         user32.IsWindowEnabled(button["hwnd"])

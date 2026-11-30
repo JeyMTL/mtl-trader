@@ -2435,6 +2435,50 @@ class WindowDumpTests(unittest.TestCase):
         self.assertIn("picked: window 1, account 11, password 12, button 13", printed)
         self.assertIn("<masked>", printed)
 
+    def test_it_says_whether_the_save_password_box_is_ticked(self):
+        # The host diagnosis for "is the login being kept": if this control is
+        # not in the dump, MT5's dialog does not expose it and the tick in
+        # `fill_login_dialog` cannot happen.
+        window = {
+            "hwnd": 1,
+            "title": "Login",
+            "class": "#32770",
+            "visible": True,
+            "edits": [
+                {"hwnd": 11, "class": "Edit", "top": 40, "left": 90, "text": ""},
+                {
+                    "hwnd": 12,
+                    "class": "Edit",
+                    "top": 70,
+                    "left": 90,
+                    "text": "",
+                    "password": True,
+                },
+            ],
+            "buttons": [
+                {"hwnd": 13, "class": "Button", "text": "Login", "visible": True},
+                {
+                    "hwnd": 14,
+                    "class": "Button",
+                    "text": "Save password",
+                    "checkbox": True,
+                    "visible": True,
+                },
+            ],
+        }
+        fake = types.SimpleNamespace(SendMessageW=lambda *_a: 1)
+        out = io.StringIO()
+
+        with mock.patch.object(sup, "_terminal_windows", lambda _path: [window]), \
+                mock.patch.object(sup, "_USER32", fake), \
+                contextlib.redirect_stdout(out):
+            sup.print_terminal_windows(r"C:\MT5-Fleet\slot-01\terminal64.exe")
+
+        printed = out.getvalue()
+        self.assertIn("checkbox 14", printed)
+        self.assertIn("text='Save password'", printed)
+        self.assertIn("state=checked", printed)
+
     def test_it_says_so_when_the_picker_finds_nothing(self):
         out = io.StringIO()
 
@@ -2520,6 +2564,44 @@ class SignedInAttachTests(unittest.TestCase):
         self.assertTrue(self.fake_mt5.shutdown.called)
 
 
+class SavePasswordControlTests(unittest.TestCase):
+    """The control that makes a slot remember its login.
+
+    A slot boots its own `accounts.dat` on every restart, so the tick in
+    the login box is what decides whether the next start lands on the customer's
+    account or on MT5's Login box again.
+    """
+
+    def test_only_checkbox_styles_are_treated_as_checkboxes(self):
+        # BS_CHECKBOX, BS_AUTOCHECKBOX, BS_3STATE, BS_AUTO3STATE, and an auto
+        # checkbox with BS_LEFTTEXT on top.
+        for style in (0x2, 0x3, 0x5, 0x6, 0x203):
+            self.assertTrue(sup.is_checkbox_style(style), hex(style))
+        # A push button, a default push button, a radio button, a split button.
+        for style in (0x0, 0x1, 0x9, 0xB):
+            self.assertFalse(sup.is_checkbox_style(style), hex(style))
+
+    def test_the_save_password_control_is_picked_by_its_label(self):
+        dialog = {
+            "checkboxes": [
+                {"hwnd": 1, "text": "Save password:", "checkbox": True},
+                {"hwnd": 2, "text": "Save password for all accounts", "checkbox": True},
+            ]
+        }
+
+        self.assertEqual(sup.save_password_box(dialog)["hwnd"], 1)
+
+    def test_something_that_is_not_a_checkbox_is_never_picked(self):
+        dialog = {
+            "checkboxes": [
+                {"hwnd": 1, "text": "Save password", "checkbox": False}
+            ]
+        }
+
+        self.assertIsNone(sup.save_password_box(dialog))
+        self.assertIsNone(sup.save_password_box({}))
+
+
 class FillLoginBoxTests(unittest.TestCase):
     """What the supervisor does once it has decided a window is the login box.
 
@@ -2531,10 +2613,17 @@ class FillLoginBoxTests(unittest.TestCase):
 
     class FakeUser32:
         def __init__(
-            self, writes_ok=True, closes=True, refuse=(), enabled=True
+            self,
+            writes_ok=True,
+            closes=True,
+            refuse=(),
+            enabled=True,
+            checked=(),
+            checkboxes=(),
         ):
             self.writes = []
             self.pressed = []
+            self.messages = []
             self.held = {}
             self.writes_ok = writes_ok
             # Fields that report success but keep what they already held; this
@@ -2543,6 +2632,11 @@ class FillLoginBoxTests(unittest.TestCase):
             self.closes = closes
             self.enabled = enabled
             self.visible = True
+            self.checked = {hwnd: True for hwnd in checked}
+            self.checkboxes = set(checkboxes)
+            # A state to answer instead of the real one, for a control that will
+            # not say (2 is BST_INDETERMINATE).
+            self.states = {}
 
         def SetWindowTextW(self, hwnd, value):
             self.writes.append((hwnd, value))
@@ -2558,7 +2652,18 @@ class FillLoginBoxTests(unittest.TestCase):
         def IsWindowEnabled(self, _hwnd):
             return self.enabled
 
-        def SendMessageW(self, hwnd, _message, _wparam, _lparam):
+        def SendMessageW(self, hwnd, message, _wparam, _lparam):
+            self.messages.append((hwnd, message))
+            if message == sup.BM_GETCHECK:
+                if hwnd in self.states:
+                    return self.states[hwnd]
+                return 1 if self.checked.get(hwnd) else 0
+            if message == sup.BM_CLICK and hwnd in self.checkboxes:
+                # A checkbox toggles and notifies its parent; it is not the
+                # dialog's confirm button.
+                self.checked[hwnd] = not self.checked.get(hwnd)
+                self.pressed.append(hwnd)
+                return 0
             self.pressed.append(hwnd)
             if self.closes:
                 self.visible = False
@@ -2618,6 +2723,60 @@ class FillLoginBoxTests(unittest.TestCase):
 
         self.assertEqual(fake.writes[0][0], 501)
         self.assertEqual(fake.pressed, [])
+
+    def test_it_ticks_save_password_before_pressing_login(self):
+        # Without the tick MT5 signs in for this one session and keeps nothing,
+        # so the slot's next start is the Login box again.
+        self.dialog["buttons"] = [
+            {"hwnd": 503, "text": "Login", "visible": True},
+            {"hwnd": 504, "text": "Save password", "checkbox": True, "visible": True},
+        ]
+        fake = self.FakeUser32(checkboxes=[504])
+        out = io.StringIO()
+
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(self.fill(fake))
+
+        self.assertTrue(fake.checked[504])
+        self.assertEqual(fake.pressed, [504, 503])
+        self.assertIn('ticked "Save password"', out.getvalue())
+
+    def test_an_already_saved_login_is_not_clicked_off(self):
+        self.dialog["buttons"] = [
+            {"hwnd": 503, "text": "Login", "visible": True},
+            {"hwnd": 504, "text": "Save password", "checkbox": True, "visible": True},
+        ]
+        fake = self.FakeUser32(checkboxes=[504], checked=[504])
+
+        self.assertTrue(self.fill(fake))
+
+        self.assertEqual(fake.pressed, [503])
+
+    def test_a_checkbox_that_will_not_say_its_state_is_left_alone(self):
+        # Clicking it might untick the login the customer already had.
+        self.dialog["buttons"] = [
+            {"hwnd": 503, "text": "Login", "visible": True},
+            {"hwnd": 504, "text": "Save password", "checkbox": True, "visible": True},
+        ]
+        fake = self.FakeUser32(checkboxes=[504])
+        fake.states = {504: 2}
+        out = io.StringIO()
+
+        with contextlib.redirect_stdout(out):
+            self.fill(fake)
+
+        self.assertNotIn(504, fake.pressed)
+        self.assertIn("left alone", out.getvalue())
+
+    def test_a_box_without_the_control_says_the_login_is_not_kept(self):
+        fake = self.FakeUser32()
+        out = io.StringIO()
+
+        with contextlib.redirect_stdout(out):
+            self.fill(fake)
+
+        self.assertIn('no "Save password" control', out.getvalue())
+        self.assertIn("not kept for the slot's next start", out.getvalue())
 
     def test_a_disabled_login_button_is_pressed_through_idok(self):
         # A greyed Login button ignores BM_CLICK and the box would sit there
