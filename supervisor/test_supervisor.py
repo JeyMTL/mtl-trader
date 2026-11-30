@@ -1185,6 +1185,8 @@ class LoginBoxFallbackTests(unittest.TestCase):
             "fill_login_dialog",
             "attach_to_signed_in_terminal",
             "note_slot_login",
+            "login_box_for",
+            "close_slot_terminal",
         )
         self.saved = {name: getattr(sup, name) for name in names}
         self.addCleanup(
@@ -1208,8 +1210,10 @@ class LoginBoxFallbackTests(unittest.TestCase):
         sup.share_servers = lambda *a, **k: None
         sup.note_slot_login = lambda *a, **k: None
         sup.login_via_command_line = lambda *a, **k: False
+        sup.login_box_for = lambda *a, **k: None
         self.fill = sup.fill_login_dialog = mock.Mock(return_value=False)
         self.attach = sup.attach_to_signed_in_terminal = mock.Mock(return_value=False)
+        self.close = sup.close_slot_terminal = mock.Mock(return_value=True)
 
     def row(self):
         return {
@@ -1223,6 +1227,47 @@ class LoginBoxFallbackTests(unittest.TestCase):
     def open(self):
         with contextlib.redirect_stdout(io.StringIO()):
             return sup.open_session(self.row(), self.path)
+
+    def test_a_box_on_screen_is_filled_before_the_running_terminal_is_closed(self):
+        # The window a person would have typed into is the login MT5 keeps;
+        # closing it and starting over throws that away.
+        sup.terminal_running = lambda path: True
+        sup.login_box_for = lambda *a, **k: {"hwnd": 500}
+        self.fill.return_value = True
+        self.attach.return_value = True
+
+        self.assertEqual(self.open(), self.path)
+
+        self.assertEqual(self.fill.call_count, 1)
+        self.assertEqual(self.close.call_count, 0)
+
+    def test_a_folder_with_no_saved_account_tries_the_box_before_the_login(self):
+        # `Authorization failed` from a credential-less start is also what a
+        # folder parked on the box answers, so the box is offered first.
+        sup.login_box_for = lambda *a, **k: {"hwnd": 500}
+        self.init = sup.initialize_terminal = mock.Mock(return_value=False)
+        self.error = (-6, "Terminal: Authorization failed")
+        self.fill.return_value = True
+        self.attach.return_value = True
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = sup.open_session(self.row(), self.path)
+
+        self.assertEqual(result, self.path)
+        self.assertEqual(self.fill.call_count, 1)
+        # Only the credential-less start was made: the box answered first.
+        self.assertEqual([call[0][0] for call in self.init.call_args_list], [{}])
+
+    def test_with_no_box_authorization_failed_starts_with_the_login(self):
+        self.init = sup.initialize_terminal = mock.Mock(return_value=False)
+        self.error = (-6, "Terminal: Authorization failed")
+
+        with self.assertRaises(RuntimeError):
+            self.open()
+
+        self.assertEqual(self.fill.call_count, 0)
+        self.assertEqual(self.init.call_args_list[0][0][0], {})
+        self.assertEqual(self.init.call_args_list[1][0][0]["login"], 337339457)
 
     def test_an_ipc_send_failure_also_fills_the_box(self):
         # Not only the literal "IPC timeout": a refused write or a failed process

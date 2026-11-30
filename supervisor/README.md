@@ -221,7 +221,11 @@ new sign-in can take it. The assignment is written to `slot-owners.json`
 that has to be signed in through MT5's Login box also ticks **Save password**
 before pressing Login (`[login] ticked "Save password" in MT5's login box at …`),
 because that tick is what makes the folder boot this account on its next start:
-without it MT5 signs in for the session and keeps nothing.
+without it MT5 signs in for the session and keeps nothing. That box is also
+tried first: a slot whose terminal is already showing it fills it and attaches
+before anything is closed or started, because it is the one login MT5 writes
+into the slot; the credentials in the start, and the command-line start, are the
+fallbacks for a terminal that has no box on screen.
 
 A folder that refuses a login is taken out of service for 30 minutes
 (`folders-out.json`) and its account waits for it. It is never handed to another

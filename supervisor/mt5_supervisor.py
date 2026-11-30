@@ -2534,6 +2534,20 @@ def attach_to_signed_in_terminal(path, login, portable, seconds=45):
         time.sleep(1.0)
 
 
+def login_box_for(path, login=None, server=""):
+    """The Login box this terminal is showing for this account, or None.
+
+    A read of the windows, nothing typed and nothing waited for: the caller
+    decides whether filling that box is the cheapest next move. A terminal on
+    MT5's own Login box is the one case where typing is both the shortest login
+    and the only one MT5 writes into the folder's account file, which is what a
+    permanent slot boots next time.
+    """
+    if os.name != "nt" or not path:
+        return None
+    return pick_login_dialog(_terminal_windows(path), login, server)
+
+
 def fill_login_dialog(
     path, login, password, server="", timeout=12, windows=None, wait_seconds=15
 ):
@@ -3494,6 +3508,17 @@ def open_session(row, terminal=None, reuse_running=False):
                 # `IPC timeout` while the account's closes went unread.
                 print(f"  reusing the terminal still running from {path}")
             else:
+                # Before closing it: a terminal sitting on MT5's Login box is the
+                # one case where typing is both the shortest login and the one
+                # MT5 keeps in the folder. Closing that window and starting over
+                # throws away the box a person would have filled.
+                if terminal and path and login_box_for(path, login, server):
+                    if fill_login_dialog(
+                        path, login, password, server, wait_seconds=0
+                    ) and attach_to_signed_in_terminal(path, login, portable):
+                        note_slot_login(path)
+                        warn_if_no_algo_trading(path)
+                        return path or ""
                 print(f"  closing the terminal already running from {path}")
                 if close_slot_terminal(path):
                     # Its server list is whole now too, so what this folder
@@ -3522,8 +3547,19 @@ def open_session(row, terminal=None, reuse_running=False):
             initialized = initialize_terminal({}, path, portable)
             if not initialized and is_wrong_password(mt5.last_error()):
                 # `Authorization failed` on a plain initialize means the terminal
-                # has no account saved to attach to: hand it the login instead.
-                # The same error from *this* call is a rejected password, below.
+                # has no account saved to attach to. Before handing it the login,
+                # look for MT5's own Login box: a folder parked on that box
+                # answers the same way, and the box is the login MT5 keeps, so it
+                # is tried first and the credentials are the fallback.
+                if terminal and path and login_box_for(path, login, server):
+                    if fill_login_dialog(
+                        path, login, password, server, wait_seconds=0
+                    ) and attach_to_signed_in_terminal(path, login, portable):
+                        note_slot_login(path)
+                        warn_if_no_algo_trading(path)
+                        return path or ""
+                # Nothing to type into: hand the terminal the login instead. The
+                # same error from *this* call is a rejected password, below.
                 initialized = initialize_terminal(session, path, portable)
             if initialized:
                 info = mt5.account_info()
