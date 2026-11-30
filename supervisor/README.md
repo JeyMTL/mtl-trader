@@ -100,7 +100,7 @@ The fields:
 | `MAX_ACCOUNTS` | Optional. Most accounts this host works on per cycle. Default `0`, no cap. |
 | `FLEET_SIZE` | Optional. Terminals held open at once, one account each. Default `0`, the sequential mode. |
 | `MT5_FLEET_DIRS` | Needed when `FLEET_SIZE > 0`. One directory or `terminal64.exe` per slot, comma or semicolon separated. |
-| `MT5_SLOT_STATE` | Optional. Where the account that owns each slot is remembered. Default `slot-owners.json` beside the shared account file. |
+| `MT5_SLOT_STATE` | Optional. Where the account that owns each slot is remembered. Default `slot-owners.json` beside the shared account file. Read by `--slots`, edited by `--release-slot`. |
 | `FLEET_STATUS_SECONDS` | Optional. How often a slot checks that its account is still connected, so a Disconnect in the app closes its terminal in seconds instead of at the next `CYCLE_SECONDS`. Default `5`; `0` checks on every watch tick. |
 
 `load_dotenv` reads `supervisor/.env`; real environment variables still win, so
@@ -232,9 +232,25 @@ them ends the watch, so a broker restart or a minute of lost network no longer
 costs the customer the terminal that was journaling their closes. A watch that
 is still working says so every tick, so the stalled-slot restart below only
 fires for a worker that really has stopped. A disconnect is logged, and the
-cycle prints a `[fleet]` line whenever its free, in-use, held or quarantined
-counts change (so the latest line is the fleet's real occupancy, not the state
-at startup).
+cycle prints a `[fleet]` line whenever the counts change, so the latest line is
+the fleet's real occupancy rather than the state at startup:
+`[fleet] 5 of 14 slot(s) owned: 3 in use, 2 held with no session; 9 free, 0
+quarantined`. Owned plus free is `FLEET_SIZE`; a slot that is owned but not in
+use is a customer with no session right now — reserved, not available.
+
+Two commands read and change that without a text editor:
+
+```powershell
+python mt5_supervisor.py --slots                 # who owns each slot, and the file
+python mt5_supervisor.py --release-slot 7        # by slot number
+python mt5_supervisor.py --release-slot 9f1c2d34 # by the id the log prints
+```
+
+`--slots` is read-only and safe while the supervisor runs. `--release-slot`
+refuses while it runs — the loop holds the assignments in memory and would write
+them back — so stop the task, release, start it: the freed slot is the next
+sign-in's. A prefix that matches more than one account is refused instead of
+guessed.
 Startup also counts the slots a previous run left on MT5's Login box —
 `[fleet] 0 of 14 slot(s) are sitting on MT5's Login box`, or the count and the
 slot numbers when it is not zero. Those folders hold their IPC pipe, so they

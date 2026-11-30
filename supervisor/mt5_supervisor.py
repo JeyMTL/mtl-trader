@@ -4638,6 +4638,69 @@ def slot_for_account(user_id, owners, free, busy, quarantined, folder_bad):
     return None, False
 
 
+def find_slot_owner(owners, wanted):
+    """The slot a number or a user-id prefix names, or None.
+
+    Operators read account ids off the log as eight characters, so a prefix is
+    what they have. It has to identify exactly one slot: acting on a guess would
+    release a stranger's folder.
+    """
+    key = str(wanted or "").strip()
+    if not key:
+        return None
+    if key.isdigit():
+        slot = int(key)
+        return slot if slot in owners else None
+    matches = [slot for slot, user in owners.items() if user.startswith(key)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def release_slot(owners, wanted):
+    """Free the slot a number or user-id prefix names; returns (slot, user).
+
+    This is the operator's half of "only a plan that ends releases a slot": a
+    cancelled subscription, a test account, a customer who moved to another
+    broker. Written down at once, so the next start honours it.
+    """
+    slot = find_slot_owner(owners, wanted)
+    if slot is None:
+        return None
+    user = owners.pop(slot)
+    save_slot_owners(owners)
+    return slot, user
+
+
+def print_slot_owners(terminals=None):
+    """List who owns each fleet slot, the way the fleet reads it.
+
+    Reads the same file `run_fleet` writes, so it answers "is a slot free?" and
+    "whose is slot 7?" without stopping the supervisor.
+    """
+    terminals = list(terminals if terminals is not None else fleet_terminals())
+    if not terminals:
+        print(
+            "no fleet slots: FLEET_SIZE=0 (sequential mode), or MT5_FLEET_DIRS "
+            "names no folder that holds terminal64.exe"
+        )
+        return 0
+    owners = load_slot_owners(terminals)
+    retired = load_folder_bad(terminals)
+    print(
+        f"[slots] {len(terminals)} configured, {len(owners)} owned, "
+        f"{len(terminals) - len(owners)} free ({slot_state_file()})"
+    )
+    now = time.time()
+    for slot in range(len(terminals)):
+        notes = []
+        user = owners.get(slot)
+        notes.append(f"owned by {user[:8]}\u2026" if user else "free")
+        if slot in retired:
+            left = max(0, int(FOLDER_RETRY_SECONDS - (now - retired[slot]))) // 60
+            notes.append(f"folder out of service for {left} more min")
+        print(f"  slot {slot:02d}  {', '.join(notes):<40} {terminals[slot]}")
+    return 0
+
+
 def acquire_instance_lock(path=None):
     """Hold this host's single supervisor slot, or return None if it is taken.
 
@@ -4830,17 +4893,19 @@ def free_slots(size, folder_bad=()):
     return [slot for slot in range(size) if slot not in folder_bad]
 
 
-def fleet_summary(size, free, busy, held, quarantined):
-    """One line saying how much of the fleet is serving accounts, and how much is
-    held.
+def fleet_summary(size, owners, free, busy, quarantined):
+    """One line saying who has a slot, who is using it, and what is free.
 
-    `free` is slots no account owns: the only ones a new sign-in can take. `held`
-    is slots whose account is disconnected but keeps its place - capacity in
-    reserve for a returning customer, not capacity in use.
+    `owners` maps slot to the account that owns it. A slot in `owners` but not in
+    `busy` is held: the customer keeps it while they have no session, which is
+    what a Disconnect leaves behind. `free` is slots no account owns - the only
+    ones a new sign-in can take - so `size - owned` is the room left.
     """
+    held = [slot for slot in owners if slot not in busy]
     return (
-        f"  [fleet] {len(free)} free, {len(busy)} in use, {len(held)} held for a "
-        f"disconnected account of {size}; {len(quarantined)} quarantined"
+        f"  [fleet] {len(owners)} of {size} slot(s) owned: {len(busy)} in use, "
+        f"{len(held)} held with no session; {len(free)} free, "
+        f"{len(quarantined)} quarantined"
     )
 
 
@@ -5305,11 +5370,17 @@ def run_fleet():
             # so the one line anyone reads to find a free slot described the
             # fleet as it was hours earlier.
             held = {slot for slot in owners if slot not in busy}
-            counts = (len(free), len(busy), len(held), len(quarantined))
+            counts = (
+                len(owners),
+                len(free),
+                len(busy),
+                len(held),
+                len(quarantined),
+            )
             if counts != reported:
                 reported = counts
                 print(
-                    fleet_summary(size, free, busy, held, quarantined),
+                    fleet_summary(size, owners, free, busy, quarantined),
                     flush=True,
                 )
             time.sleep(CYCLE_SECONDS)
@@ -5331,12 +5402,53 @@ def main():
         default="",
         help="print a terminal's windows and fields, then exit (read-only)",
     )
+    parser.add_argument(
+        "--slots",
+        action="store_true",
+        help="list who owns each fleet slot, then exit (read-only)",
+    )
+    parser.add_argument(
+        "--release-slot",
+        metavar="SLOT|USER",
+        default="",
+        help="free a slot by number, or by the account id the log prints, then exit",
+    )
     args = parser.parse_args()
 
     if args.dump_windows:
         # Before check_config and the instance lock: reading windows needs no
         # credentials, and this has to work while the real supervisor is running.
         print_terminal_windows(args.dump_windows)
+        return 0
+
+    if args.slots:
+        # Read-only, and safe beside a running supervisor: it reads the file the
+        # fleet writes whenever an account takes a slot.
+        return print_slot_owners()
+
+    if args.release_slot:
+        # Only with the fleet stopped: it holds these assignments in memory and
+        # writes them back, so an edit underneath a running loop would be lost.
+        if acquire_instance_lock() is None:
+            print(
+                "[fatal] the supervisor is running. Stop the task, release the "
+                "slot, then start it again."
+            )
+            return 1
+        released = release_slot(load_slot_owners(fleet_terminals()), args.release_slot)
+        if released is None:
+            print(
+                f"[fatal] no single slot matches {args.release_slot!r}: give a "
+                "slot number from --slots, or enough of the account id to name "
+                "exactly one"
+            )
+            return 1
+        slot, user = released
+        print(
+            f"[slots] slot {slot} released from {user[:8]}\u2026; the next sign-in "
+            "can take it"
+        )
+        print_slot_owners()
         return 0
 
     check_config()

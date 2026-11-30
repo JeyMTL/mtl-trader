@@ -3284,19 +3284,89 @@ class FleetLoopTests(unittest.TestCase):
 class FleetSummaryTests(unittest.TestCase):
     """How much of the fleet is serving accounts, and what it lost."""
 
-    def test_it_counts_free_in_use_held_and_quarantined_slots(self):
+    def test_it_counts_owned_in_use_held_free_and_quarantined_slots(self):
         line = sup.fleet_summary(
             size=4,
-            free=[2, 3],
+            owners={0: "u1", 1: "u2", 3: "u3"},
+            free=[2],
             busy={0: "u1", 1: "u2"},
-            held={3},
             quarantined={1: 0.0},
         )
 
-        self.assertIn("2 free", line)
+        self.assertIn("3 of 4 slot(s) owned", line)
         self.assertIn("2 in use", line)
-        self.assertIn("1 held for a disconnected account of 4", line)
+        self.assertIn("1 held with no session", line)
+        self.assertIn("1 free", line)
         self.assertIn("1 quarantined", line)
+
+
+class SlotOperatorTests(unittest.TestCase):
+    """Listing and releasing slots from the command line.
+
+    A slot is released by a plan ending or by an operator; the second half needs
+    to work without hand-editing JSON, and without acting on a guess when the id
+    given is a prefix.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.dict(
+            os.environ,
+            {"MT5_SLOT_STATE": os.path.join(self.tmp.name, "slot-owners.json")},
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_slot_is_found_by_its_number(self):
+        self.assertEqual(sup.find_slot_owner({0: "aaaa", 1: "bbbb"}, "1"), 1)
+        self.assertIsNone(sup.find_slot_owner({0: "aaaa"}, "7"))
+
+    def test_a_slot_is_found_by_the_id_prefix_the_log_prints(self):
+        owners = {2: "9f1c2d34-0000-0000-0000-000000000000"}
+
+        self.assertEqual(sup.find_slot_owner(owners, "9f1c2d34"), 2)
+
+    def test_an_ambiguous_prefix_is_not_guessed(self):
+        owners = {0: "aaaaaaaa-1", 1: "aaaaaaaa-2"}
+
+        self.assertIsNone(sup.find_slot_owner(owners, "aaaaaaaa"))
+        self.assertIsNone(sup.find_slot_owner(owners, ""))
+
+    def test_releasing_writes_the_file_the_next_start_reads(self):
+        sup.save_slot_owners({0: "aaaaaaaa-1", 1: "bbbbbbbb-2"})
+
+        released = sup.release_slot(sup.load_slot_owners(), "bbbbbbbb")
+
+        self.assertEqual(released, (1, "bbbbbbbb-2"))
+        self.assertEqual(sup.load_slot_owners(), {0: "aaaaaaaa-1"})
+
+    def test_releasing_an_unknown_slot_changes_nothing(self):
+        sup.save_slot_owners({0: "aaaaaaaa-1"})
+
+        self.assertIsNone(sup.release_slot(sup.load_slot_owners(), "nobody"))
+        self.assertEqual(sup.load_slot_owners(), {0: "aaaaaaaa-1"})
+
+    def test_the_listing_names_the_owner_the_free_slots_and_the_file(self):
+        sup.save_slot_owners({0: "aaaaaaaa-1111-2222"})
+        out = io.StringIO()
+
+        with contextlib.redirect_stdout(out):
+            sup.print_slot_owners(["C:/fleet/slot-0/terminal64.exe", "C:/fleet/slot-1/terminal64.exe"])
+
+        text = out.getvalue()
+        self.assertIn("2 configured, 1 owned, 1 free", text)
+        self.assertIn("owned by aaaaaaaa\u2026", text)
+        self.assertIn("slot 01  free", text)
+        self.assertIn(os.environ["MT5_SLOT_STATE"], text)
+
+    def test_a_sequential_host_says_so_instead_of_listing_nothing(self):
+        out = io.StringIO()
+
+        with contextlib.redirect_stdout(out):
+            sup.print_slot_owners([])
+
+        self.assertIn("no fleet slots", out.getvalue())
 
 
 class TerminalPinClearTests(unittest.TestCase):
