@@ -1835,6 +1835,72 @@ def adopt_credential_session(path, login, password, server):
     return False
 
 
+def login_ini_dir(path):
+    """A folder for the startup INI whose path contains no spaces.
+
+    MT5 parses `/config:` from the command line, and a path with spaces in it is
+    the one thing that reliably fails there. `%TEMP%` on a host whose user name
+    has a space (C:\\Users\\John Doe\\...) is exactly such a path, so a folder
+    without one is chosen instead of relying on `%TEMP%`.
+    """
+    import tempfile
+
+    try:
+        candidates = [Path(tempfile.gettempdir())]
+    except OSError:
+        candidates = []
+    candidates.append(Path("C:\\MT5-Temp"))
+    if path:
+        candidates.append(Path(path).parent / "config")
+    for candidate in candidates:
+        if " " in str(candidate):
+            continue
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        return candidate
+    return None
+
+
+def write_mt5_login_ini(login, password, server, keep_private=1, directory=None):
+    """Create a temporary UTF-16 MT5 startup config file for `/config:`.
+
+    MT5's documented startup keys are `/login:`, `/config:`, `/profile:` and
+    `/portable` - there is no `/password:` or `/server:` switch, so those were
+    silently ignored and the terminal came up on its Login box. Account,
+    password, server and the save preference go in a `[Common]` section of a
+    custom INI instead.
+    """
+    import tempfile
+
+    lines = [
+        "[Common]",
+        f"Login={int(login)}",
+        f"Password={password}",
+        f"KeepPrivate={1 if keep_private else 0}",
+        "NewsEnable=0",
+    ]
+    cleaned_server = str(server or "").strip()
+    if cleaned_server:
+        lines.append(f"Server={cleaned_server}")
+
+    fd, ini_path = tempfile.mkstemp(
+        prefix="mt5_login_", suffix=".ini", dir=str(directory) if directory else None
+    )
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            # MT5 reads UTF-16LE with a BOM cleanly for configuration files.
+            handle.write(("\r\n".join(lines) + "\r\n").encode("utf-16"))
+    except Exception:
+        try:
+            os.unlink(ini_path)
+        except OSError:
+            pass
+        raise
+    return ini_path
+
+
 def login_via_command_line(path, login, password, server, portable=True, settle_seconds=None):
     """Start the terminal already logged in, without a person doing it.
 
@@ -1842,53 +1908,71 @@ def login_via_command_line(path, login, password, server, portable=True, settle_
     is the usual seed) opens MT5's modal Login window at startup. That window
     owns the slot's IPC pipe, so every `initialize()` answers `-10005 IPC
     timeout` and retrying cannot get past it: the account has to be handed to
-    the process before it starts. MT5 takes that on the command line, and unlike
-    a program login it works in a folder that has never authenticated.
+    the process before it starts. MT5 takes that in a `/config:` INI at launch,
+    and unlike a program login it works in a folder that has never authenticated.
 
     Independent of `mt5.initialize`'s own launch path on purpose: the module does
     not pass these arguments itself, which is why a slot stuck on the dialog
-    stayed stuck through every cycle.
+    stayed stuck through every cycle. The INI holds the plaintext password, so it
+    is deleted on both the success and the failure path.
     """
     if os.name != "nt" or not path:
         return False
     import subprocess
 
     stop_terminal_process(path)
-    args = [path]
-    if portable:
-        args.append("/portable")
-    args += [f"/login:{login}", f"/password:{password}", f"/server:{server}"]
-    try:
-        subprocess.Popen(args, close_fds=True)
-    except OSError as error:
-        print(f"  [warn] cannot start {path} with a login ({error})")
-        return False
+    # A server name is resolved from config\servers.dat before the network is
+    # touched, so the slot must have the host's list before this start.
+    share_servers(path, portable)
 
-    budget = INIT_TIMEOUT_MS / 1000 if settle_seconds is None else settle_seconds
-    deadline = time.monotonic() + budget
-    while time.monotonic() < deadline:
-        time.sleep(5)
+    ini_path = None
+    try:
+        ini_path = write_mt5_login_ini(
+            login, password, server, keep_private=1, directory=login_ini_dir(path)
+        )
+        args = [path]
+        if portable:
+            args.append("/portable")
+        args.append(f"/config:{ini_path}")
         try:
-            started = mt5.initialize(path=path, portable=portable, timeout=15_000)
-        except Exception:  # noqa: BLE001 - an old module or a dead pipe
-            started = False
-        if not started:
-            continue
-        info = mt5.account_info()
-        if (
-            info is not None
-            and int(getattr(info, "login", 0) or 0) == int(login)
-            # The account number alone can come from the account file the
-            # terminal booted with; the link is what proves the start logged in.
-            and session_is_live(login, min(SESSION_SETTLE_SECONDS, 5.0))
-        ):
-            _credential_sessions.add(
-                credential_session_key(path, login, password, server)
-            )
-            warn_if_no_algo_trading(path)
-            return True
-        mt5.shutdown()
-    return False
+            subprocess.Popen(args, close_fds=True)
+        except OSError as error:
+            print(f"  [warn] cannot start {path} with a login ({error})")
+            return False
+
+        budget = INIT_TIMEOUT_MS / 1000 if settle_seconds is None else settle_seconds
+        deadline = time.monotonic() + budget
+        while time.monotonic() < deadline:
+            time.sleep(3)
+            try:
+                started = mt5.initialize(path=path, portable=portable, timeout=15_000)
+            except Exception:  # noqa: BLE001 - an old module or a dead pipe
+                started = False
+            if not started:
+                continue
+            info = mt5.account_info()
+            if (
+                info is not None
+                and int(getattr(info, "login", 0) or 0) == int(login)
+                # The account number alone can come from the account file the
+                # terminal booted with; the link is what proves the start logged in.
+                and session_is_live(login, min(SESSION_SETTLE_SECONDS, 8.0))
+            ):
+                _credential_sessions.add(
+                    credential_session_key(path, login, password, server)
+                )
+                warn_if_no_algo_trading(path)
+                return True
+            mt5.shutdown()
+        return False
+    finally:
+        # The INI contains the password: do not leave it on disk after the start
+        # has settled, whether it worked or not.
+        if ini_path:
+            try:
+                os.unlink(ini_path)
+            except OSError:
+                pass
 
 
 def terminal_close_script(image, target):
@@ -2007,11 +2091,29 @@ LOGIN_BUTTON_TEXTS = (
 # every other dialog a terminal can have open.
 EDIT_PASSWORD_STYLE = 0x0020
 WM_COMMAND = 0x0111
+# SetWindowTextW and GetWindowTextW do not cross a process boundary on a
+# control: Microsoft's own documentation says to send these messages instead.
+# That is why typing into terminal64.exe's Login box reported success and left
+# the fields blank.
+WM_SETTEXT = 0x000C
+WM_GETTEXT = 0x000D
+WM_GETTEXTLENGTH = 0x000E
+# Combo box notifications: the dialog reads the combo's state from these, and a
+# programmatic text write or CB_SETCURSEL sends none of them on its own.
+CBN_SELCHANGE = 1
+CBN_EDITCHANGE = 5
+CBN_SELENDOK = 9
 WM_KEYDOWN = 0x0100
 WM_KEYUP = 0x0101
 VK_RETURN = 0x0D
 BM_CLICK = 0x00F5
 BM_GETCHECK = 0x00F0
+# The server field is a combo box: its list index is what the dialog reads, and
+# a text write alone can leave it with nothing selected - which MT5 answers with
+# `Invalid account` for a login that is entirely correct.
+CB_GETCURSEL = 0x0147
+CB_SETCURSEL = 0x014E
+CB_FINDSTRINGEXACT = 0x0158
 BST_CHECKED = 1
 # BS_CHECKBOX, BS_AUTOCHECKBOX, BS_3STATE, BS_AUTO3STATE: the low four bits of a
 # button's style are its type. Anything else is a push button, a radio button or
@@ -2023,6 +2125,25 @@ SAVE_PASSWORD_TEXTS = (
     "save password",
     "save the password",
     "remember password",
+)
+# What MT5's File menu calls the entry that opens the Login box, in the builds
+# seen on this host. Ampersands and the shortcut column are stripped before the
+# comparison, so "&Login to Trade Account\tCtrl+F" matches the first of these.
+LOGIN_MENU_TEXTS = (
+    "login to trade account",
+    "login to trade accounts",
+)
+# MF_BYPOSITION: a menu entry is addressed by where it sits in the popup, which
+# is the only handle a Win32 menu gives for reading its caption.
+MF_BYPOSITION = 0x00000400
+# 0 turns off the File -> Login to Trade Account attempt. It is on by default
+# because the box it opens is the login MT5 keeps in the folder; a build whose
+# menu command hangs the terminal can drop it without losing the other paths.
+LOGIN_VIA_MENU = os.environ.get("LOGIN_VIA_MENU", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
 )
 GWL_STYLE = -16
 # Filled in on first use by `_user32()`.
@@ -2056,7 +2177,9 @@ def save_password_box(dialog):
         if not control.get("visible", True) or not control.get("checkbox"):
             continue
         label = str(control.get("text", "")).strip().lower().rstrip(":")
-        if label in SAVE_PASSWORD_TEXTS:
+        # Matched by prefix: this host's build labels it "Save password for
+        # quick login", and an exact comparison found nothing to tick there.
+        if any(label.startswith(text) for text in SAVE_PASSWORD_TEXTS):
             return control
     return None
 
@@ -2164,6 +2287,16 @@ def pick_login_dialog(windows, login=None, server=""):
             score += 1
         if button is not None:
             score += 1
+        # The server, in the builds that show it: a field below the password.
+        # It is part of the login, and a box with it empty refuses every correct
+        # password with `Invalid account`, so it is carried with the box.
+        below = [
+            e
+            for e in edits
+            if e is not login_field
+            and e is not password
+            and e.get("top", 0) > password.get("top", 0)
+        ]
         if best is None or score > best[0]:
             best = (
                 score,
@@ -2172,6 +2305,7 @@ def pick_login_dialog(windows, login=None, server=""):
                     "title": title,
                     "login": login_field,
                     "password": password,
+                    "server": below[0] if below else None,
                     "button": button,
                     # Kept whole: "Save password" is one of these, and the one
                     # thing that makes the slot remember who it signed in as.
@@ -2198,8 +2332,6 @@ def _user32():
         from ctypes import wintypes
 
         user32 = ctypes.WinDLL("user32", use_last_error=True)
-        user32.SetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
-        user32.SetWindowTextW.restype = wintypes.BOOL
         user32.SendMessageW.argtypes = [
             wintypes.HWND,
             wintypes.UINT,
@@ -2207,6 +2339,13 @@ def _user32():
             wintypes.LPARAM,
         ]
         user32.SendMessageW.restype = wintypes.LPARAM
+        user32.PostMessageW.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        user32.PostMessageW.restype = wintypes.BOOL
         user32.IsWindow.argtypes = [wintypes.HWND]
         user32.IsWindow.restype = wintypes.BOOL
         user32.IsWindowVisible.argtypes = [wintypes.HWND]
@@ -2215,6 +2354,27 @@ def _user32():
         user32.IsWindowEnabled.restype = wintypes.BOOL
         user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
         user32.GetWindowTextW.restype = ctypes.c_int
+        # The control id is what a WM_COMMAND combo notification carries.
+        user32.GetDlgCtrlID.argtypes = [wintypes.HWND]
+        user32.GetDlgCtrlID.restype = ctypes.c_int
+        # The File -> Login to Trade Account path. A menu handle read through the
+        # default `c_int` is truncated on x64, and every menu then looks empty.
+        user32.GetMenu.argtypes = [wintypes.HWND]
+        user32.GetMenu.restype = wintypes.HMENU
+        user32.GetSubMenu.argtypes = [wintypes.HMENU, ctypes.c_int]
+        user32.GetSubMenu.restype = wintypes.HMENU
+        user32.GetMenuItemCount.argtypes = [wintypes.HMENU]
+        user32.GetMenuItemCount.restype = ctypes.c_int
+        user32.GetMenuItemID.argtypes = [wintypes.HMENU, ctypes.c_int]
+        user32.GetMenuItemID.restype = ctypes.c_int
+        user32.GetMenuStringW.argtypes = [
+            wintypes.HMENU,
+            wintypes.UINT,
+            wintypes.LPWSTR,
+            ctypes.c_int,
+            wintypes.UINT,
+        ]
+        user32.GetMenuStringW.restype = ctypes.c_int
         _USER32 = user32
     return _USER32
 
@@ -2225,15 +2385,83 @@ def _control_text(user32, hwnd, limit=512):
     Read back straight after a write: a password field may refuse this, but a
     login field does not, and a field that did not take the write is a Login
     press that submits a blank - which the broker counts as a failed attempt.
+
+    `WM_GETTEXT` rather than `GetWindowTextW`: Windows refuses the latter for a
+    control in another process, so every read of terminal64.exe's Login box came
+    back empty and a correct fill looked like a failed write.
     """
     import ctypes
-    from ctypes import wintypes
 
-    buffer = ctypes.create_unicode_buffer(limit)
-    length = user32.GetWindowTextW(hwnd, buffer, limit)
+    if not hwnd:
+        return ""
+    length = int(user32.SendMessageW(hwnd, WM_GETTEXTLENGTH, 0, 0) or 0)
     if length <= 0:
         return ""
-    return buffer.value
+    size = min(length + 1, limit)
+    buffer = ctypes.create_unicode_buffer(size)
+    copied = int(
+        user32.SendMessageW(
+            hwnd,
+            WM_GETTEXT,
+            size,
+            ctypes.cast(buffer, ctypes.c_void_p).value,
+        )
+        or 0
+    )
+    return buffer.value[:copied] if copied > 0 else ""
+
+
+def _set_control_text(user32, hwnd, value):
+    """Write control text reliably across processes via `WM_SETTEXT`."""
+    import ctypes
+
+    if not hwnd:
+        return False
+    buffer = ctypes.create_unicode_buffer(str(value))
+    result = user32.SendMessageW(
+        hwnd,
+        WM_SETTEXT,
+        0,
+        ctypes.cast(buffer, ctypes.c_void_p).value,
+    )
+    return bool(result)
+
+
+def _notify_combo(user32, dialog_hwnd, combo_hwnd, code):
+    """Tell MT5's dialog a combo changed, the way the control itself would.
+
+    `CB_SETCURSEL` moves the selection visually and sends nothing, and a text
+    write sends nothing either, so a dialog that trusts its own notifications
+    validated a login and server it never registered.
+    """
+    if not dialog_hwnd or not combo_hwnd:
+        return
+    ctrl_id = int(user32.GetDlgCtrlID(combo_hwnd) or 0)
+    if ctrl_id <= 0:
+        return
+    wparam = ((int(code) & 0xFFFF) << 16) | (ctrl_id & 0xFFFF)
+    user32.SendMessageW(dialog_hwnd, WM_COMMAND, wparam, combo_hwnd)
+
+
+def _write_login_field(user32, dialog_hwnd, field, value):
+    """Write text to a login field's own window, notifying its dialog.
+
+    A field hosted in a combo box has two windows: the combo is what the dialog
+    reads, and the child edit is what it draws. Both get the text, and the combo
+    gets `CBN_EDITCHANGE`, so MT5 registers the value before Login is pressed.
+    """
+    text = str(value)
+    combo = field.get("combo")
+    edit_hwnd = field["hwnd"]
+
+    if combo:
+        ok = _set_control_text(user32, combo, text)
+        if _control_text(user32, edit_hwnd) != text:
+            ok = _set_control_text(user32, edit_hwnd, text) or ok
+        _notify_combo(user32, dialog_hwnd, combo, CBN_EDITCHANGE)
+        return ok
+
+    return _set_control_text(user32, edit_hwnd, text)
 
 
 def merge_nested_groups(fields, parent_of):
@@ -2313,7 +2541,38 @@ def _terminal_windows(path):
             ctypes.POINTER(wintypes.DWORD),
         ]
 
+        user32.SendMessageW.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        user32.SendMessageW.restype = wintypes.LPARAM
+
         def text(hwnd):
+            """Control text via WM_GETTEXT, falling back to the window title.
+
+            `GetWindowTextW` cannot read a control in another process, which is
+            why `--dump-windows` used to print blank fields for the very Login
+            box it was run to diagnose.
+            """
+            length = int(user32.SendMessageW(hwnd, WM_GETTEXTLENGTH, 0, 0) or 0)
+            if length > 0:
+                size = length + 1
+                buffer = ctypes.create_unicode_buffer(size)
+                copied = int(
+                    user32.SendMessageW(
+                        hwnd,
+                        WM_GETTEXT,
+                        size,
+                        ctypes.cast(buffer, ctypes.c_void_p).value,
+                    )
+                    or 0
+                )
+                if copied > 0:
+                    return buffer.value[:copied]
+            # A top-level window's caption is the one thing GetWindowTextW does
+            # answer across processes.
             length = user32.GetWindowTextLengthW(hwnd)
             buffer = ctypes.create_unicode_buffer(max(1, length + 1))
             user32.GetWindowTextW(hwnd, buffer, max(1, length + 1))
@@ -2382,6 +2641,14 @@ def _terminal_windows(path):
             }
             if entry["kind"] == "edit":
                 entry["password"] = bool(style & EDIT_PASSWORD_STYLE)
+                # MT5's Login box keeps the account and the server in combo
+                # boxes. Writing to a combo's child edit returns TRUE and reads
+                # back, but the dialog reads the combo, so the login went out
+                # with no account and the broker answered `Invalid account`.
+                host = user32.GetParent(hwnd)
+                if "combo" in class_name(host).lower():
+                    entry["combo"] = host
+                    entry["combo_text"] = text(host)
             else:
                 entry["checkbox"] = is_checkbox_style(style)
             return entry
@@ -2472,8 +2739,11 @@ def print_terminal_windows(path):
         )
         for field in window["edits"]:
             held = "<masked>" if field.get("password") else repr(field.get("text", ""))
+            # The combo a field lives in is where its text is written: a child
+            # edit takes a write and ignores it, so it is named in the dump.
+            host = f" combo={field['combo']}" if field.get("combo") else ""
             print(
-                f"    field {field['hwnd']} class={field.get('class')!r} "
+                f"    field {field['hwnd']}{host} class={field.get('class')!r} "
                 f"top={field['top']} left={field['left']} text={held}",
                 flush=True,
             )
@@ -2495,6 +2765,7 @@ def print_terminal_windows(path):
     print(
         f"  picked: window {chosen['hwnd']}, account {chosen['login']['hwnd']}, "
         f"password {chosen['password']['hwnd']}, "
+        f"server {chosen['server']['hwnd'] if chosen.get('server') else None}, "
         f"button {button['hwnd'] if button else None}",
         flush=True,
     )
@@ -2534,6 +2805,112 @@ def attach_to_signed_in_terminal(path, login, portable, seconds=45):
         time.sleep(1.0)
 
 
+def field_target(field):
+    """The window a login field's text belongs to: its combo when it has one.
+
+    A field inside a combo is only the combo's text box. The dialog reads the
+    combo, and a write to the child edit is accepted and then ignored - which is
+    how a correct account reached MT5 as an empty one.
+    """
+    return field.get("combo") or field["hwnd"]
+
+
+def field_text(user32, field):
+    """What a login field holds, read from the window that owns the text."""
+    return _control_text(user32, field_target(field))
+
+
+def server_needs_retyping(user32, field, wanted):
+    """Whether MT5's box lost the server it was given, or never took it.
+
+    A refusal with the server still in place is the credential; one without it
+    is this box, and MT5 reports both as `Invalid account`. The combo case counts
+    a field whose text is right but whose list has nothing selected, because that
+    is the shape the dialog actually reads.
+    """
+    if not wanted:
+        return False
+    if field_text(user32, field).strip().lower() != wanted.lower():
+        return True
+    return bool(field.get("combo")) and combo_selection(user32, field) is None
+
+
+def terminal_log_size(path):
+    """How much of this terminal's journal is already written, or 0.
+
+    A mark to read from after a login attempt: what MT5 records about that
+    attempt is the only evidence of whether the broker was asked or the box
+    answered on its own.
+    """
+    log = Path(path).parent / "logs" / f"{datetime.now():%Y%m%d}.log"
+    try:
+        return log.stat().st_size
+    except OSError:
+        return 0
+
+
+def terminal_asked_broker(path, login, since=0):
+    """Whether MT5 tried this login with the broker after `since` bytes.
+
+    A Login box on a folder MT5 has never authenticated is answered locally: the
+    box stays open, nothing is sent, and the journal gains no authorisation
+    line. Calling that a refused password retires a credential that never
+    reached the broker - so the journal is read, and only an attempt it recorded
+    counts as the broker's answer. An unreadable journal answers True: unknown
+    must not turn a real refusal into a retry.
+    """
+    log = Path(path).parent / "logs" / f"{datetime.now():%Y%m%d}.log"
+    try:
+        data = log.read_bytes()[max(0, int(since)) :]
+    except OSError:
+        return True
+    text = data.decode("utf-16-le", errors="replace")
+    return "authoriz" in text.lower() and f"'{login}'" in text
+
+
+def choose_combo_item(user32, combo, value, dialog_hwnd=None):
+    """Select `value` in a combo box's list, as picking it with the mouse does.
+
+    Returns whether an entry was found and selected. Nothing is guessed: a value
+    the list does not hold is left alone, and the caller's text write is what
+    remains. The selection and the `CBN_SELCHANGE`/`CBN_SELENDOK` notifications
+    are both sent, because MT5's dialog reads the notification rather than the
+    combo's current index.
+    """
+    if not combo or not value:
+        return False
+    import ctypes
+
+    keep = ctypes.create_unicode_buffer(str(value))
+    index = int(
+        user32.SendMessageW(
+            combo,
+            CB_FINDSTRINGEXACT,
+            -1,
+            ctypes.cast(keep, ctypes.c_void_p).value,
+        )
+    )
+    if index < 0:
+        return False
+    user32.SendMessageW(combo, CB_SETCURSEL, index, 0)
+    if dialog_hwnd:
+        _notify_combo(user32, dialog_hwnd, combo, CBN_SELCHANGE)
+        _notify_combo(user32, dialog_hwnd, combo, CBN_SELENDOK)
+    return True
+
+
+def combo_selection(user32, field):
+    """The list index selected in a login field's combo, or None if unselected."""
+    combo = field.get("combo")
+    if not combo:
+        return None
+    try:
+        index = int(user32.SendMessageW(combo, CB_GETCURSEL, 0, 0))
+    except Exception:  # noqa: BLE001 - an unreadable state is not a selection
+        return None
+    return index if index >= 0 else None
+
+
 def login_box_for(path, login=None, server=""):
     """The Login box this terminal is showing for this account, or None.
 
@@ -2546,6 +2923,226 @@ def login_box_for(path, login=None, server=""):
     if os.name != "nt" or not path:
         return None
     return pick_login_dialog(_terminal_windows(path), login, server)
+
+
+def _terminal_hwnds(path):
+    """The visible top-level windows of the terminal at `path`, as `(hwnd, title)`.
+
+    Scoped by executable path for the same reason every other window query here
+    is: a fleet's slots all run `terminal64.exe` and title their windows the same
+    way, so only the image tells two customers' terminals apart. Returns an empty
+    list off Windows or when the query fails, because not finding the window only
+    costs the caller the menu it wanted to press.
+    """
+    if os.name != "nt" or not path:
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user32.EnumWindows.argtypes = [enum_proc, wintypes.LPARAM]
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+
+        def image_of(pid):
+            handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED
+            if not handle:
+                return ""
+            try:
+                size = wintypes.DWORD(32768)
+                buffer = ctypes.create_unicode_buffer(size.value)
+                if kernel32.QueryFullProcessImageNameW(
+                    handle, 0, buffer, ctypes.byref(size)
+                ):
+                    return buffer.value
+                return ""
+            finally:
+                kernel32.CloseHandle(handle)
+
+        target = os.path.normcase(os.path.abspath(path))
+        found, seen = [], {}
+
+        def visit(hwnd, _lparam):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if not pid.value:
+                return True
+            if pid.value not in seen:
+                seen[pid.value] = os.path.normcase(image_of(pid.value))
+            if seen[pid.value] != target:
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            buffer = ctypes.create_unicode_buffer(max(1, length + 1))
+            user32.GetWindowTextW(hwnd, buffer, max(1, length + 1))
+            found.append((hwnd, buffer.value))
+            return True
+
+        user32.EnumWindows(enum_proc(visit), 0)
+        return found
+    except Exception as error:  # noqa: BLE001 - a missing window is not a failure
+        print(f"  [warn] could not look for the window at {path}: {error}", flush=True)
+        return []
+
+
+def main_terminal_window(path):
+    """The window MT5's own menu bar belongs to, or None.
+
+    A terminal owns its menu on its top-level frame, not on a dialog drawn inside
+    it, and that frame is the one whose title names MetaTrader. When no title
+    says so, the first titled window of that image is taken instead: sending a
+    menu command to the wrong window of the right process does nothing, which is
+    the worst this can do.
+    """
+    windows = _terminal_hwnds(path)
+    if not windows:
+        return None
+    titled = [window for window in windows if window[1]]
+    named = [window for window in titled if "metatrader" in window[1].lower()]
+    return (named or titled or windows)[0][0]
+
+
+def _menu_caption(user32, menu, index):
+    """A menu entry's caption, lowercased, without `&` or the shortcut column."""
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(256)
+    length = int(user32.GetMenuStringW(menu, index, buffer, 256, MF_BYPOSITION) or 0)
+    if length <= 0:
+        return ""
+    return " ".join(buffer.value.split("\t")[0].replace("&", "").lower().split())
+
+
+def find_menu_command(menu, labels=LOGIN_MENU_TEXTS, user32=None, depth=0):
+    """The command id of the first menu entry named by `labels`, or None.
+
+    Walks the window's menu and its popups, because File is one. The id is what
+    is sent as `WM_COMMAND`: pressing the entry this way needs no focus and no
+    keystroke, so a fleet of fourteen terminals cannot type into each other.
+    """
+    if user32 is None:
+        user32 = _user32()
+    if not menu or depth > 3:
+        return None
+    count = int(user32.GetMenuItemCount(menu) or 0)
+    for index in range(max(0, count)):
+        submenu = user32.GetSubMenu(menu, index)
+        if submenu:
+            found = find_menu_command(submenu, labels, user32, depth + 1)
+            if found is not None:
+                return found
+            continue
+        if _menu_caption(user32, menu, index) in labels:
+            command = int(user32.GetMenuItemID(menu, index))
+            if command > 0:
+                return command
+    return None
+
+
+def open_login_box(path, login=None, server="", seconds=6.0):
+    """Open MT5's Login box through File -> Login to Trade Account, and wait.
+
+    This is the entry the person in front of the terminal uses, and the box it
+    opens is the login MT5 writes into the folder, so it is the one worth trying
+    before a start with the credentials in a `/config:` startup file. The command goes to
+    this slot's own frame, so nothing else on the host is addressed.
+
+    Returns the dialog as `pick_login_dialog` describes it, or None when the
+    build draws its menu itself (no Win32 menu to read), has no such entry, or
+    the box did not appear in `seconds`.
+    """
+    if os.name != "nt" or not path:
+        return None
+    hwnd = main_terminal_window(path)
+    if not hwnd:
+        print(
+            f"  [login] no window for the terminal at {path} to ask for MT5's "
+            "login box",
+            flush=True,
+        )
+        return None
+    user32 = _user32()
+    command = find_menu_command(user32.GetMenu(hwnd), user32=user32)
+    if command is None:
+        print(
+            f"  [login] MT5's menu at {path} has no \"Login to Trade Account\" "
+            "entry this can press; the other login paths are tried",
+            flush=True,
+        )
+        return None
+    # Posted, not sent: `SendMessage` blocks until that terminal's UI thread
+    # takes the message, and a terminal downloading history can hold it for a
+    # long time. The wait below is the same either way.
+    if not user32.PostMessageW(hwnd, WM_COMMAND, command, 0):
+        print(
+            f"  [login] Windows refused to post the \"Login to Trade Account\" "
+            f"entry to MT5 at {path}; the other login paths are tried",
+            flush=True,
+        )
+        return None
+    deadline = time.monotonic() + max(0.0, float(seconds))
+    waited = 0.0
+    while True:
+        dialog = login_box_for(path, login, server)
+        if dialog:
+            print(
+                f"  [login] File -> Login to Trade Account opened MT5's login box "
+                f"at {path} after {waited:.1f} s",
+                flush=True,
+            )
+            return dialog
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.25)
+        waited += 0.25
+
+
+def login_via_menu(path, login, password, server, portable=None, seconds=6.0):
+    """Sign a slot in the way a person would: File -> Login to Trade Account.
+
+    Every step is scoped to this slot's terminal and gives up quietly when the
+    menu entry or the box is not there, so the caller's existing fallbacks (the
+    command-line start, then the credential-less attach) are unchanged. Returns
+    whether a program session for this account is attached afterwards.
+    """
+    if not LOGIN_VIA_MENU:
+        return False
+    # A box already on screen is not asked for again. The caller fills that one
+    # first; if it is still there, MT5 refused those details, and pressing the
+    # menu entry would both stack a second box and submit the same wrong guess
+    # twice - which the broker counts as two attempts.
+    if login_box_for(path, login, server):
+        return False
+    if not open_login_box(path, login, server, seconds):
+        return False
+    if not fill_login_dialog(path, login, password, server, wait_seconds=0):
+        return False
+    if not attach_to_signed_in_terminal(path, login, portable):
+        return False
+    print(
+        f"  [login] {path} signed in through File -> Login to Trade Account; "
+        "MT5 keeps that login in the slot's own account file",
+        flush=True,
+    )
+    return True
 
 
 def fill_login_dialog(
@@ -2577,7 +3174,7 @@ def fill_login_dialog(
         # MT5 draws its Login box a few seconds into a cold start, and the first
         # program call fails before the box is even on screen. Deciding "no box"
         # from that first look stopped the slot's terminal and started it again
-        # with the account on its command line, which on the host is a window
+        # from a `/config:` startup file, which on the host is a window
         # that appears to close and open by itself. Look again before calling the
         # box absent.
         waited = 0.0
@@ -2593,11 +3190,11 @@ def fill_login_dialog(
         ):
             # A masked field that could not be paired with an account field: the
             # box is on screen, was not recognised, and the account is restarted
-            # with its credentials on the command line instead.
+            # with its credentials in a /config: startup file instead.
             print(
                 f"  [warn] a password box on the terminal at {path} was not "
                 "recognised as MT5's login box; the account is started with its "
-                "credentials on the command line instead",
+                "credentials in a /config: startup file instead",
                 flush=True,
             )
         else:
@@ -2606,22 +3203,25 @@ def fill_login_dialog(
             # the fallback working, not a terminal with a mind of its own.
             print(
                 f"  [login] no login box on the terminal at {path} after "
-                f"{wait_seconds:g} s; the account is started on its command "
-                "line instead",
+                f"{wait_seconds:g} s; the account is started with its credential "
+                "in a /config: startup file instead",
                 flush=True,
             )
         return False
     user32 = _user32()
-    login_hwnd = dialog["login"]["hwnd"]
-    password_hwnd = dialog["password"]["hwnd"]
+    dialog_hwnd = dialog["hwnd"]
     try:
         # Both must land. Windows refuses a cross-process write when the target
         # runs at a higher integrity level, and pressing Login with a blank
         # password field would spend an attempt on nothing and read as "the
         # password is wrong".
-        placed = user32.SetWindowTextW(
-            login_hwnd, str(login)
-        ) and user32.SetWindowTextW(password_hwnd, str(password))
+        login_ok = _write_login_field(
+            user32, dialog_hwnd, dialog["login"], str(login).strip()
+        )
+        password_ok = _write_login_field(
+            user32, dialog_hwnd, dialog["password"], str(password)
+        )
+        placed = login_ok and password_ok
     except Exception as error:  # noqa: BLE001 - just do not press Login
         print(f"  [warn] could not fill the login box at {path}: {error}", flush=True)
         return False
@@ -2635,18 +3235,18 @@ def fill_login_dialog(
     # A write that returns TRUE is not proof the field took it. The login field
     # is readable; if it does not hold the account, this box is not one this can
     # fill safely and the command-line start gets the job instead.
-    shown = _control_text(user32, login_hwnd)
+    shown = field_text(user32, dialog["login"])
     if shown.strip() != str(login).strip():
         print(
             f"  [warn] the login box at {path} did not take the account "
             f"({shown!r} instead of {str(login)!r}); Login is not pressed and "
-            "the slot is started with the account on its command line instead",
+            "the slot is started with the account in a /config: startup file instead",
             flush=True,
         )
         return False
     # A password field may refuse to be read back; when it does answer, the
     # answer has to be the password, or the broker would see a blank one.
-    entered = _control_text(user32, password_hwnd)
+    entered = field_text(user32, dialog["password"])
     if entered and entered != str(password):
         print(
             f"  [warn] the password field in the login box at {path} holds "
@@ -2654,16 +3254,51 @@ def fill_login_dialog(
             flush=True,
         )
         return False
+    # The server is part of the login. MT5's box shows it in a combo, and one
+    # left empty answers every correct password with `Invalid account` - a
+    # failure that reads as a bad row and retires the slot for nothing.
+    server_field = dialog.get("server")
+    wanted = str(server or "").strip()
+    if server_field is not None and wanted:
+        combo = server_field.get("combo")
+        selected = choose_combo_item(user32, combo, wanted, dialog_hwnd=dialog_hwnd)
+        if not selected:
+            # The server may not be in the dropdown yet (host:port, or a broker
+            # the folder has just learned); type it directly instead.
+            if not _write_login_field(user32, dialog_hwnd, server_field, wanted):
+                print(
+                    f"  [warn] could not set the server {wanted!r} in MT5's login "
+                    f"box at {path}; Login is not pressed",
+                    flush=True,
+                )
+                return False
+        shown_server = field_text(user32, server_field).strip()
+        if shown_server.lower() != wanted.lower():
+            print(
+                f"  [warn] the server field in MT5's login box at {path} did "
+                f"not take {wanted!r} ({shown_server!r} instead); Login is not "
+                "pressed",
+                flush=True,
+            )
+            return False
+        print(
+            f"  [login] set the server {wanted} in MT5's login box at {path}",
+            flush=True,
+        )
     # Before Login is pressed: MT5 writes the account file when the sign-in is
     # accepted, and only for a box that was ticked when it was. A slot is the
     # customer's permanently now, so the login it keeps is what makes the next
     # start - of the terminal or of the whole supervisor - land on its account
     # instead of on MT5's Login box.
     ensure_saved_login(user32, dialog, path)
+    # Where Enter goes when there is no real button: the combo, not its child
+    # edit, because that is the window the dialog's key handling listens on.
+    password_target = field_target(dialog["password"])
     button = dialog.get("button")
     pressed_button = button is not None and bool(
         user32.IsWindowEnabled(button["hwnd"])
     )
+    log_before = terminal_log_size(path)
     if pressed_button:
         user32.SendMessageW(button["hwnd"], BM_CLICK, 0, 0)
     else:
@@ -2677,8 +3312,8 @@ def fill_login_dialog(
         # again would spend a second attempt on the same guess.
         time.sleep(1.5)
         if user32.IsWindowVisible(dialog["hwnd"]):
-            user32.SendMessageW(password_hwnd, WM_KEYDOWN, VK_RETURN, 0)
-            user32.SendMessageW(password_hwnd, WM_KEYUP, VK_RETURN, 0)
+            user32.SendMessageW(password_target, WM_KEYDOWN, VK_RETURN, 0)
+            user32.SendMessageW(password_target, WM_KEYUP, VK_RETURN, 0)
     deadline = time.monotonic() + max(1.0, float(timeout))
     while time.monotonic() < deadline:
         # Hidden counts as gone: MT5 can hide the box instead of destroying it,
@@ -2699,6 +3334,53 @@ def fill_login_dialog(
         # next folder - one refused login retiring folder after folder, which is
         # exactly what the fleet did when a customer's first slot could not sign
         # in.
+        #
+        # One exception, and it is not the customer's credential: a box that lost
+        # its server answers `Invalid account` for a login that is entirely
+        # correct, and reads as a refused password. The field is readable, so the
+        # refusal is checked rather than assumed - the server is typed and
+        # selected again and Login pressed once more, and only a box that stays
+        # open after that is the password problem.
+        if server_field is not None and wanted and server_needs_retyping(
+            user32, server_field, wanted
+        ):
+            print(
+                f"  [login] MT5's login box at {path} answered without the server "
+                f"{wanted}; typing it again and pressing Login once more",
+                flush=True,
+            )
+            if _write_login_field(user32, dialog_hwnd, server_field, wanted):
+                choose_combo_item(
+                    user32,
+                    server_field.get("combo"),
+                    wanted,
+                    dialog_hwnd=dialog_hwnd,
+                )
+                user32.SendMessageW(button["hwnd"], BM_CLICK, 0, 0)
+                retry_deadline = time.monotonic() + max(1.0, float(timeout))
+                while time.monotonic() < retry_deadline:
+                    if not user32.IsWindowVisible(dialog["hwnd"]):
+                        print(
+                            f"  [login] filled MT5's login box at {path} and it "
+                            "signed in",
+                            flush=True,
+                        )
+                        return True
+                    time.sleep(0.5)
+        # And a box that answered on its own never asked anyone: a folder MT5
+        # has never authenticated validates locally, keeps its box open, and
+        # writes nothing to the journal. Reporting that as a refused password
+        # retired a credential the broker had never seen, so the journal decides
+        # it - and a box that never got an answer returns False, which is the
+        # caller's signal to take the login to a /config: startup file instead.
+        if not terminal_asked_broker(path, login, log_before):
+            print(
+                f"  [login] MT5's login box at {path} answered without contacting "
+                f"the broker, so account {login} was not refused there; the slot "
+                "is started with the account in a /config: startup file instead",
+                flush=True,
+            )
+            return False
         print(
             f"  [login] MT5's login box at {path} refused the account and "
             "password that were typed into it",
@@ -3016,7 +3698,7 @@ def publish_servers(terminal):
     return True
 
 
-def adopt_servers(terminal):
+def adopt_servers(terminal, force_portable=False):
     """Give one folder every broker server this host has learned so far.
 
     Runs before the terminal starts. A folder that has never met the account's
@@ -3024,12 +3706,22 @@ def adopt_servers(terminal):
     before the network is touched - and nothing a program can do teaches it that
     name. This copy can, which is what lets an account on a broker the fleet has
     never served log in on any slot instead of only the one it was set up on.
+
+    `force_portable` is for a brand-new portable slot: it has no `accounts.dat`
+    or `terminal.ini` yet, so `looks_portable` cannot recognise it, and requiring
+    that recognition is why a fresh folder started without the host's brokers and
+    failed with an unknown server.
     """
     slot = slot_servers_file(terminal)
-    if slot is None or not looks_portable(terminal) or not slot.parent.is_dir():
+    if slot is None:
+        return False
+    if not (force_portable or MT5_PORTABLE or looks_portable(terminal)):
         return False
     store = servers_store_file()
-    if not store.is_file() or _file_size(store) <= _file_size(slot):
+    if not store.is_file():
+        return False
+    slot.parent.mkdir(parents=True, exist_ok=True)
+    if slot.is_file() and _file_size(store) <= _file_size(slot):
         return False
     try:
         shutil.copyfile(store, slot)
@@ -3117,7 +3809,7 @@ def seed_servers_store():
     return True
 
 
-def share_servers(terminal):
+def share_servers(terminal, portable=None):
     """Swap broker server lists with the host, in the order that keeps both.
 
     Seed from whatever terminal on the host knows the most brokers - which is how
@@ -3125,10 +3817,13 @@ def share_servers(terminal):
     account this host syncs - then publish what this folder learned, then adopt
     so this folder starts with everything the host knows. All three are no-ops
     unless the terminal is stopped.
+
+    `portable` says a caller already knows this folder will run portable, which
+    lets a fresh slot with no account file yet receive the list.
     """
     seeded = seed_servers_store()
     published = publish_servers(terminal)
-    adopted = adopt_servers(terminal)
+    adopted = adopt_servers(terminal, force_portable=bool(portable))
     return seeded or published or adopted
 
 
@@ -3512,7 +4207,7 @@ def open_session(row, terminal=None, reuse_running=False):
                 # one case where typing is both the shortest login and the one
                 # MT5 keeps in the folder. Closing that window and starting over
                 # throws away the box a person would have filled.
-                if terminal and path and login_box_for(path, login, server):
+                if path and login_box_for(path, login, server):
                     if fill_login_dialog(
                         path, login, password, server, wait_seconds=0
                     ) and attach_to_signed_in_terminal(path, login, portable):
@@ -3523,7 +4218,7 @@ def open_session(row, terminal=None, reuse_running=False):
                 if close_slot_terminal(path):
                     # Its server list is whole now too, so what this folder
                     # learned goes to the host and the host's comes back.
-                    share_servers(path)
+                    share_servers(path, portable)
         else:
             # Nobody is holding the folder, so an account file newer than the
             # seed was written while this supervisor was down - the one hand
@@ -3537,7 +4232,7 @@ def open_session(row, terminal=None, reuse_running=False):
             # And before it starts: a broker whose servers are in no file here
             # cannot be resolved, for any account, on any slot. One folder that
             # has learned it is enough for the rest of the fleet from now on.
-            share_servers(path)
+            share_servers(path, portable)
 
         for attempt in range(2):  # one retry: a stale terminal often clears on shutdown
             # Attach without credentials first. On a terminal that has
@@ -3551,13 +4246,24 @@ def open_session(row, terminal=None, reuse_running=False):
                 # look for MT5's own Login box: a folder parked on that box
                 # answers the same way, and the box is the login MT5 keeps, so it
                 # is tried first and the credentials are the fallback.
-                if terminal and path and login_box_for(path, login, server):
+                if path and login_box_for(path, login, server):
                     if fill_login_dialog(
                         path, login, password, server, wait_seconds=0
                     ) and attach_to_signed_in_terminal(path, login, portable):
                         note_slot_login(path)
                         warn_if_no_algo_trading(path)
                         return path or ""
+                # No box on screen: ask MT5 for one, the way the person in front
+                # of the terminal would (File -> Login to Trade Account). The box
+                # it opens is the login MT5 keeps in the folder, so it is worth a
+                # few seconds before the start with the credentials on its
+                # /config: startup file. Short wait: that start is the fallback.
+                if path and login_via_menu(
+                    path, login, password, server, portable, seconds=3.0
+                ):
+                    note_slot_login(path)
+                    warn_if_no_algo_trading(path)
+                    return path or ""
                 # Nothing to type into: hand the terminal the login instead. The
                 # same error from *this* call is a rejected password, below.
                 initialized = initialize_terminal(session, path, portable)
@@ -3580,9 +4286,9 @@ def open_session(row, terminal=None, reuse_running=False):
                             f"{WRONG_PASSWORD_MESSAGE} for account {login} on {server}"
                         )
                     # Refused for a reason that is not the password: reopen the
-                    # slot with the credential on the command line rather than
+                    # slot with the credential in a /config: file rather than
                     # keep a session nothing in this app can vouch for.
-                    if terminal and path and login_via_command_line(
+                    if path and login_via_command_line(
                         path, login, password, server, portable=bool(portable)
                     ):
                         note_slot_login(path)
@@ -3650,11 +4356,20 @@ def open_session(row, terminal=None, reuse_running=False):
                 break
             # The slot is sitting on MT5's own Login dialog (a saved account that
             # stopped authorising), so the pipe is never free.
-            if terminal and path:
+            if path:
                 # The failure this host kept producing: the folder is sitting on
                 # MT5's own Login box, which owns its IPC pipe, so nothing can
                 # attach. Type the account into that box, exactly as the person
                 # watching would, and attach to the session it opens.
+                #
+                # First ask for the box: File -> Login to Trade Account opens
+                # it, and filling it is the one login MT5 writes into the
+                # folder. Bounded to a few seconds because the fill below is
+                # the fallback and waits for the box on its own.
+                if login_via_menu(path, login, password, server, portable, seconds=3.0):
+                    note_slot_login(path)
+                    warn_if_no_algo_trading(path)
+                    return path or ""
                 if fill_login_dialog(path, login, password, server):
                     if attach_to_signed_in_terminal(path, login, portable):
                         note_slot_login(path)
@@ -3677,7 +4392,7 @@ def open_session(row, terminal=None, reuse_running=False):
                     stop_terminal_process(path)
                     break
                 # No box to type into, or MT5 refused what it was given.
-                # Starting the terminal with the credentials on its command line
+                # Starting the terminal with the credentials in a /config: file
                 # is the next answer MT5 accepts, and a portable slot keeps that
                 # login for next time.
                 if login_via_command_line(
@@ -3699,8 +4414,8 @@ def open_session(row, terminal=None, reuse_running=False):
         "Install the broker's own terminal and list it in MT5_PATHS, or open MT5 "
         "once by hand, log in, and close it — a portable terminal has to be "
         "started with /portable for that login to be the one reused here. "
-        "The supervisor already tried starting the slot with the account on its "
-        "command line, so this means that start was refused as well."
+        "The supervisor already tried starting the slot with the account in a "
+        "/config: startup file, so this means that start was refused as well."
     )
 
 

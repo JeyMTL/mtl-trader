@@ -8,11 +8,13 @@ customer when none of them can log in.
 
 import base64
 import contextlib
+import ctypes
 import importlib
 import io
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -193,6 +195,10 @@ class TerminalResolutionTests(unittest.TestCase):
             "TERMINAL_CACHE": sup.TERMINAL_CACHE,
             "discover_terminals": sup.discover_terminals,
             "decrypt_credential": sup.decrypt_credential,
+            "login_box_for": sup.login_box_for,
+            "login_via_menu": sup.login_via_menu,
+            "fill_login_dialog": sup.fill_login_dialog,
+            "attach_to_signed_in_terminal": sup.attach_to_signed_in_terminal,
             "mt5": sup.mt5,
         }
         self.addCleanup(self._restore)
@@ -201,6 +207,12 @@ class TerminalResolutionTests(unittest.TestCase):
         sup.MT5_PORTABLE = False
         sup.discover_terminals = lambda: []
         sup.decrypt_credential = lambda blob: "investor-password"
+        # The GUI fallbacks are their own tests; here they must not reach a real
+        # window scan and the 15-second wait for a login box.
+        sup.login_box_for = lambda *a, **k: None
+        sup.login_via_menu = lambda *a, **k: False
+        sup.fill_login_dialog = lambda *a, **k: False
+        sup.attach_to_signed_in_terminal = lambda *a, **k: False
         os.environ.pop("MT5_PATHS", None)
 
     def _restore(self):
@@ -368,6 +380,21 @@ class TerminalResolutionTests(unittest.TestCase):
         sup.open_session(self.row())
 
         self.assertEqual(sup.mt5.calls[0][0], None)
+
+    def test_sequential_mode_uses_the_login_dialog_fallback(self):
+        # FLEET_SIZE=0 calls open_session(row) with terminal=None. The fallbacks
+        # were gated on `terminal and path`, so a sequential host skipped the
+        # dialog fill and the /config: start entirely.
+        only = make_terminal(self.tmp.name, "plain")
+        sup.MT5_PATH = only
+        sup.mt5 = FakeMt5([("fail", (-10005, "IPC timeout"))])
+        sup.fill_login_dialog = mock.Mock(return_value=True)
+        sup.attach_to_signed_in_terminal = mock.Mock(return_value=True)
+
+        used = sup.open_session(self.row())
+
+        self.assertEqual(used, only)
+        sup.fill_login_dialog.assert_called_once()
 
     def test_the_error_names_every_terminal_it_tried(self):
         first = make_terminal(self.tmp.name, "plain")
@@ -1187,6 +1214,7 @@ class LoginBoxFallbackTests(unittest.TestCase):
             "note_slot_login",
             "login_box_for",
             "close_slot_terminal",
+            "login_via_menu",
         )
         self.saved = {name: getattr(sup, name) for name in names}
         self.addCleanup(
@@ -1211,6 +1239,7 @@ class LoginBoxFallbackTests(unittest.TestCase):
         sup.note_slot_login = lambda *a, **k: None
         sup.login_via_command_line = lambda *a, **k: False
         sup.login_box_for = lambda *a, **k: None
+        self.menu = sup.login_via_menu = mock.Mock(return_value=False)
         self.fill = sup.fill_login_dialog = mock.Mock(return_value=False)
         self.attach = sup.attach_to_signed_in_terminal = mock.Mock(return_value=False)
         self.close = sup.close_slot_terminal = mock.Mock(return_value=True)
@@ -1240,6 +1269,42 @@ class LoginBoxFallbackTests(unittest.TestCase):
 
         self.assertEqual(self.fill.call_count, 1)
         self.assertEqual(self.close.call_count, 0)
+        # The box was already there, so the File menu is not asked for one.
+        self.menu.assert_not_called()
+
+    def test_a_terminal_with_no_box_is_asked_for_one_through_the_file_menu(self):
+        # No box on screen is not the end of the box path: File -> Login to
+        # Trade Account opens one, and that is the login MT5 keeps in the slot.
+        self.error = (-6, "Terminal: Authorization failed")
+        self.menu.return_value = True
+
+        self.assertEqual(self.open(), self.path)
+
+        self.assertEqual(self.menu.call_count, 1)
+        self.assertEqual(self.fill.call_count, 0)
+
+    def test_the_menu_is_tried_before_the_login_on_the_command_line(self):
+        self.error = (-6, "Terminal: Authorization failed")
+        self.menu.side_effect = lambda *a, **k: False
+        self.init = sup.initialize_terminal = mock.Mock(return_value=False)
+
+        with self.assertRaises(RuntimeError):
+            self.open()
+
+        # Asked once, then the existing fallback: credential-less start first.
+        self.assertEqual(self.menu.call_count, 1)
+        self.assertEqual(self.init.call_args_list[0][0][0], {})
+
+    def test_a_menu_that_opens_no_box_still_fills_a_later_one(self):
+        # The menu attempt is bounded and gives up; the fill after it is what
+        # still signs the slot in when MT5 draws its own menu.
+        self.menu.return_value = False
+        self.fill.return_value = True
+        self.attach.return_value = True
+
+        self.assertEqual(self.open(), self.path)
+
+        self.assertEqual(self.fill.call_count, 1)
 
     def test_a_folder_with_no_saved_account_tries_the_box_before_the_login(self):
         # `Authorization failed` from a credential-less start is also what a
@@ -1306,6 +1371,184 @@ class LoginBoxFallbackTests(unittest.TestCase):
             self.open()
 
         self.assertIn("may be another account", str(raised.exception))
+
+
+class MenuLoginTests(unittest.TestCase):
+    """File -> Login to Trade Account: reading MT5's menu and pressing the entry.
+
+    This is the login the person in front of the terminal makes, and the box it
+    opens is the one MT5 writes into the folder. The entry is pressed by command
+    id, not by keystrokes, so a fleet of terminals cannot type into each other -
+    which is the property these pin down.
+    """
+
+    PATH = r"C:\MT5-Fleet\slot-01\terminal64.exe"
+    LOGIN = 337339457
+    SERVER = "XMGlobal-MT5 9"
+
+    def setUp(self):
+        # The window helpers refuse to run off Windows, and a menu is read
+        # through Win32 by definition: only the calls underneath are faked.
+        patcher = mock.patch.object(sup.os, "name", "nt")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def menu(self, entries):
+        """A fake user32 with one window and one menu tree.
+
+        `entries` maps a menu handle to its entries as
+        `(caption, submenu, command)`, which is the shape the walk reads.
+        """
+        self.sent = []
+        user32 = types.SimpleNamespace()
+        user32.GetMenu = lambda _hwnd: 1
+        user32.GetMenuItemCount = lambda menu: len(entries.get(menu, ()))
+        user32.GetSubMenu = lambda menu, index: entries[menu][index][1]
+        user32.GetMenuItemID = lambda menu, index: entries[menu][index][2]
+
+        def caption(menu, index, buffer, _size, _flags):
+            buffer.value = entries[menu][index][0]
+            return len(buffer.value)
+
+        user32.GetMenuStringW = caption
+
+        def send(hwnd, message, wparam, lparam):
+            # Non-zero: both calls answer BOOL, and 0 is "Windows refused".
+            self.sent.append((hwnd, message, wparam, lparam))
+            return 1
+
+        # Posted, not sent: a busy terminal must not block the supervisor. Both
+        # are recorded so a test can say what the slot was told, not how.
+        user32.SendMessageW = send
+        user32.PostMessageW = send
+        return user32
+
+    def file_menu(self):
+        return self.menu(
+            {
+                1: [("&File", 2, 0), ("&View", 3, 0)],
+                2: [
+                    ("Open &Data Folder", 0, 33001),
+                    ("&Login to Trade Account\tCtrl+F", 0, 33140),
+                ],
+                3: [("&Toolbars", 0, 33002)],
+            }
+        )
+
+    def dialog(self):
+        return {
+            "hwnd": 900,
+            "title": "Login",
+            "login": {"hwnd": 901},
+            "password": {"hwnd": 902},
+            "button": {"hwnd": 903},
+            "checkboxes": [],
+        }
+
+    def test_the_entry_inside_the_file_menu_is_found(self):
+        user32 = self.file_menu()
+
+        self.assertEqual(sup.find_menu_command(1, user32=user32), 33140)
+
+    def test_a_menu_without_that_entry_answers_nothing(self):
+        user32 = self.menu({1: [("&File", 2, 0)], 2: [("&Open Data Folder", 0, 1)]})
+
+        self.assertIsNone(sup.find_menu_command(1, user32=user32))
+
+    def test_no_menu_at_all_answers_nothing(self):
+        # A build that draws its own menu bar has no HMENU to read; the caller
+        # must fall through to its other login paths, not press something blind.
+        self.assertIsNone(sup.find_menu_command(0, user32=self.file_menu()))
+
+    def test_the_command_is_sent_to_the_slots_own_window(self):
+        user32 = self.file_menu()
+        boxes = [None, self.dialog()]
+        with mock.patch.object(sup, "_user32", lambda: user32), \
+                mock.patch.object(
+                    sup, "_terminal_hwnds", lambda _p: [(500, "337339457 - MetaTrader 5")]
+                ), \
+                mock.patch.object(sup, "login_box_for", lambda *a, **k: boxes.pop(0)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            dialog = sup.open_login_box(self.PATH, self.LOGIN, self.SERVER, seconds=2)
+
+        self.assertEqual(dialog["hwnd"], 900)
+        self.assertEqual(self.sent, [(500, sup.WM_COMMAND, 33140, 0)])
+
+    def test_a_terminal_with_no_window_sends_nothing(self):
+        user32 = self.file_menu()
+        with mock.patch.object(sup, "_user32", lambda: user32), \
+                mock.patch.object(sup, "login_box_for", lambda *a, **k: None), \
+                mock.patch.object(sup, "_terminal_hwnds", lambda _p: []), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(sup.open_login_box(self.PATH, seconds=0))
+
+        self.assertEqual(self.sent, [])
+
+    def test_a_menu_without_the_entry_sends_nothing(self):
+        user32 = self.menu({1: [("&File", 2, 0)], 2: [("&Open Data Folder", 0, 1)]})
+        with mock.patch.object(sup, "_user32", lambda: user32), \
+                mock.patch.object(sup, "login_box_for", lambda *a, **k: None), \
+                mock.patch.object(sup, "_terminal_hwnds", lambda _p: [(500, "MetaTrader 5")]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(sup.open_login_box(self.PATH, seconds=0))
+
+        self.assertEqual(self.sent, [])
+
+    def test_the_main_frame_is_the_one_titled_metatrader(self):
+        windows = [(10, "Tooltip"), (11, "337339457 - MetaTrader 5"), (12, "")]
+
+        with mock.patch.object(sup, "_terminal_hwnds", lambda _p: windows):
+            self.assertEqual(sup.main_terminal_window(self.PATH), 11)
+
+    def test_login_via_menu_fills_the_box_the_menu_opened(self):
+        fill = mock.Mock(return_value=True)
+        attach = mock.Mock(return_value=True)
+        with mock.patch.object(sup, "open_login_box", lambda *a, **k: self.dialog()), \
+                mock.patch.object(sup, "fill_login_dialog", fill), \
+                mock.patch.object(sup, "attach_to_signed_in_terminal", attach), \
+                contextlib.redirect_stdout(io.StringIO()):
+            signed_in = sup.login_via_menu(
+                self.PATH, self.LOGIN, "secret", self.SERVER, True
+            )
+
+        self.assertTrue(signed_in)
+        self.assertEqual(
+            fill.call_args[0], (self.PATH, self.LOGIN, "secret", self.SERVER)
+        )
+        self.assertEqual(attach.call_args[0][1:], (self.LOGIN, True))
+
+    def test_a_box_already_on_screen_is_never_pressed_for_again(self):
+        # Filling it was the caller's first move; a box still there means MT5
+        # refused those details, and a second press would be a second wrong
+        # guess - plus a second dialog stacked on the first.
+        user32 = self.file_menu()
+        with mock.patch.object(sup, "_user32", lambda: user32), \
+                mock.patch.object(sup, "login_box_for", lambda *a, **k: self.dialog()), \
+                mock.patch.object(sup, "_terminal_hwnds") as windows, \
+                contextlib.redirect_stdout(io.StringIO()):
+            signed_in = sup.login_via_menu(
+                self.PATH, self.LOGIN, "secret", self.SERVER
+            )
+
+        self.assertFalse(signed_in)
+        self.assertEqual(self.sent, [])
+        windows.assert_not_called()
+
+    def test_a_menu_that_opens_no_box_signs_nobody_in(self):
+        fill = mock.Mock(return_value=True)
+        with mock.patch.object(sup, "open_login_box", lambda *a, **k: None), \
+                mock.patch.object(sup, "fill_login_dialog", fill):
+            self.assertFalse(sup.login_via_menu(self.PATH, self.LOGIN, "secret", ""))
+
+        self.assertEqual(fill.call_count, 0)
+
+    def test_the_menu_path_can_be_turned_off(self):
+        open_box = mock.Mock(return_value=self.dialog())
+        with mock.patch.object(sup, "LOGIN_VIA_MENU", False), \
+                mock.patch.object(sup, "open_login_box", open_box):
+            self.assertFalse(sup.login_via_menu(self.PATH, self.LOGIN, "secret", ""))
+
+        self.assertEqual(open_box.call_count, 0)
 
 
 class RetiredInstallTests(unittest.TestCase):
@@ -2309,6 +2552,26 @@ class LoginDialogTests(unittest.TestCase):
         self.assertIsNone(dialog["button"])
         self.assertEqual(dialog["login"]["hwnd"], 11)
 
+    def test_the_field_below_the_password_is_the_server(self):
+        # MT5's box carries the server under the password, and leaving it empty
+        # answers a correct password with `Invalid account`.
+        dialog = sup.pick_login_dialog(
+            [
+                self.window(
+                    edits=[
+                        {"hwnd": 11, "top": 40, "left": 90, "text": ""},
+                        {"hwnd": 12, "top": 70, "left": 90, "text": "", "password": True},
+                        {"hwnd": 14, "top": 100, "left": 90, "text": ""},
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(dialog["server"]["hwnd"], 14)
+
+    def test_a_box_with_only_two_fields_has_no_server_to_fill(self):
+        self.assertIsNone(sup.pick_login_dialog([self.window()])["server"])
+
 
 class CloseSlotTerminalTests(unittest.TestCase):
     """What is kept from a terminal a slot closes before its next attempt.
@@ -2440,6 +2703,52 @@ class LoginBoxGroupingTests(unittest.TestCase):
         self.assertEqual([entry["hwnd"] for entry in merged[32]], [42])
 
 
+class BrokerContactTests(unittest.TestCase):
+    """Whether MT5's box really asked the broker, read back from its journal."""
+
+    def terminal(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        (Path(root) / "logs").mkdir()
+        return str(Path(root) / "terminal64.exe")
+
+    def write(self, path, lines):
+        log = Path(path).parent / "logs" / f"{datetime.now():%Y%m%d}.log"
+        log.write_bytes("\r\n".join(lines).encode("utf-16-le"))
+        return log
+
+    def test_a_journal_line_for_the_account_counts_as_the_broker(self):
+        path = self.terminal()
+        self.write(
+            path,
+            [
+                "\\x00\\x00\\x00\\x00\\tNetwork\\t'337339457': authorization on "
+                "XMGlobal-MT5 9 failed (Invalid account)"
+            ],
+        )
+
+        self.assertTrue(sup.terminal_asked_broker(path, 337339457))
+
+    def test_a_journal_with_nothing_about_the_account_is_a_local_answer(self):
+        path = self.terminal()
+        self.write(path, ["Terminal\tMetaTrader 5 x64 build 6333 started"])
+
+        self.assertFalse(sup.terminal_asked_broker(path, 337339457))
+
+    def test_an_attempt_that_is_already_behind_the_mark_does_not_count(self):
+        path = self.terminal()
+        log = self.write(
+            path, ["Network\t'337339457': authorized on XMGlobal-MT5 9"]
+        )
+
+        # The same login succeeded earlier today; only what the box wrote after
+        # it was pressed is this attempt's answer.
+        self.assertFalse(sup.terminal_asked_broker(path, 337339457, log.stat().st_size))
+
+    def test_an_unreadable_journal_leaves_the_verdict_alone(self):
+        self.assertTrue(sup.terminal_asked_broker(r"C:\no\such\terminal64.exe", 1))
+
+
 class WindowDumpTests(unittest.TestCase):
     """What `--dump-windows` prints, which is how a host is diagnosed by hand."""
 
@@ -2477,7 +2786,10 @@ class WindowDumpTests(unittest.TestCase):
             sup.print_terminal_windows(r"C:\MT5-Fleet\slot-01\terminal64.exe")
 
         printed = out.getvalue()
-        self.assertIn("picked: window 1, account 11, password 12, button 13", printed)
+        self.assertIn(
+            "picked: window 1, account 11, password 12, server None, button 13",
+            printed,
+        )
         self.assertIn("<masked>", printed)
 
     def test_it_says_whether_the_save_password_box_is_ticked(self):
@@ -2669,7 +2981,11 @@ class FillLoginBoxTests(unittest.TestCase):
             self.writes = []
             self.pressed = []
             self.messages = []
+            self.notifications = []
             self.held = {}
+            # Which edit each combo hosts, so a combo write behaves like the
+            # real control and fills its text box too.
+            self.combo_edits = {}
             self.writes_ok = writes_ok
             # Fields that report success but keep what they already held; this
             # models the read-back disagreeing with what was typed.
@@ -2682,23 +2998,65 @@ class FillLoginBoxTests(unittest.TestCase):
             # A state to answer instead of the real one, for a control that will
             # not say (2 is BST_INDETERMINATE).
             self.states = {}
+            # Combo boxes: the list each one holds, and the item selected in it.
+            self.combo_items = {}
+            self.selection = {}
+            # Runs after a press, so a test can model MT5 answering badly.
+            self.on_press = None
 
-        def SetWindowTextW(self, hwnd, value):
-            self.writes.append((hwnd, value))
-            if hwnd not in self.refuse:
-                self.held[hwnd] = value
-            return self.writes_ok
-
-        def GetWindowTextW(self, hwnd, buffer, _limit):
-            value = self.held.get(hwnd, "")
-            buffer.value = value
-            return len(value)
+        def GetDlgCtrlID(self, hwnd):
+            return int(hwnd)
 
         def IsWindowEnabled(self, _hwnd):
             return self.enabled
 
         def SendMessageW(self, hwnd, message, _wparam, _lparam):
             self.messages.append((hwnd, message))
+            if message == sup.WM_SETTEXT:
+                value = ctypes.cast(_lparam, ctypes.c_wchar_p).value
+                self.writes.append((hwnd, value))
+                if hwnd not in self.refuse:
+                    self.held[hwnd] = value
+                    child = self.combo_edits.get(hwnd)
+                    if child:
+                        self.held[child] = value
+                return self.writes_ok
+            if message == sup.WM_GETTEXTLENGTH:
+                return len(self.held.get(hwnd, ""))
+            if message == sup.WM_GETTEXT:
+                value = self.held.get(hwnd, "")[: max(0, int(_wparam) - 1)]
+                if value:
+                    raw = ctypes.create_unicode_buffer(value)
+                    ctypes.memmove(_lparam, raw, ctypes.sizeof(raw))
+                return len(value)
+            if message == sup.WM_COMMAND:
+                # The dialog's IDOK submit is a press; anything else is the
+                # combo notification this fake exists to observe.
+                if _lparam == 0 and (_wparam & 0xFFFF) == 1:
+                    self.pressed.append(hwnd)
+                    if self.closes:
+                        self.visible = False
+                    if self.on_press:
+                        self.on_press(self)
+                else:
+                    self.notifications.append((hwnd, _wparam, _lparam))
+                return 0
+            if message == sup.CB_FINDSTRINGEXACT:
+                wanted = ctypes.cast(_lparam, ctypes.c_wchar_p).value
+                return self.combo_items.get(hwnd, {}).get(wanted, -1)
+            if message == sup.CB_SETCURSEL:
+                self.selection[hwnd] = _wparam
+                # Selecting an entry shows it, the way the real control does.
+                for name, index in self.combo_items.get(hwnd, {}).items():
+                    if index == _wparam:
+                        self.held[hwnd] = name
+                        child = self.combo_edits.get(hwnd)
+                        if child:
+                            self.held[child] = name
+                        break
+                return 1
+            if message == sup.CB_GETCURSEL:
+                return self.selection.get(hwnd, -1)
             if message == sup.BM_GETCHECK:
                 if hwnd in self.states:
                     return self.states[hwnd]
@@ -2712,6 +3070,8 @@ class FillLoginBoxTests(unittest.TestCase):
             self.pressed.append(hwnd)
             if self.closes:
                 self.visible = False
+            if self.on_press:
+                self.on_press(self)
             return 0
 
         def IsWindowVisible(self, _hwnd):
@@ -2731,6 +3091,11 @@ class FillLoginBoxTests(unittest.TestCase):
 
     def fill(self, fake, timeout=12):
         sup._USER32 = fake
+        fake.combo_edits = {
+            field["combo"]: field["hwnd"]
+            for field in self.dialog["edits"]
+            if field.get("combo")
+        }
         with mock.patch.object(sup.time, "sleep", lambda _s: None):
             return sup.fill_login_dialog(
                 r"C:\MT5-Fleet\slot-01\terminal64.exe",
@@ -2840,6 +3205,189 @@ class FillLoginBoxTests(unittest.TestCase):
 
         self.assertTrue(self.fill(fake))
 
+    def test_a_combo_hosted_account_is_written_to_the_combo(self):
+        # MT5 keeps the account in a combo. Its child edit accepts a write and
+        # ignores it, so writing there sent a correct account to the broker as
+        # an empty one, and the answer was `Invalid account`.
+        self.dialog["edits"] = [
+            {
+                "hwnd": 501,
+                "combo": 601,
+                "top": 40,
+                "left": 10,
+                "text": "",
+                "password": False,
+            },
+            {"hwnd": 502, "top": 70, "left": 10, "text": "", "password": True},
+        ]
+        fake = self.FakeUser32()
+
+        self.assertTrue(self.fill(fake))
+
+        self.assertEqual(fake.writes, [(601, "337339457"), (502, "invest0r-pw")])
+        # The dialog only registers the account from this notification.
+        self.assertIn(
+            (500, (sup.CBN_EDITCHANGE << 16) | 601, 601), fake.notifications
+        )
+        self.assertEqual(fake.pressed, [503])
+
+    def test_the_server_is_typed_into_its_combo_when_the_box_shows_one(self):
+        self.dialog["edits"].append(
+            {
+                "hwnd": 504,
+                "combo": 604,
+                "top": 100,
+                "left": 10,
+                "text": "",
+                "password": False,
+            }
+        )
+        fake = self.FakeUser32()
+
+        self.assertTrue(self.fill(fake))
+
+        self.assertIn((604, "XMGlobal-MT5 9"), fake.writes)
+        self.assertEqual(fake.pressed, [503])
+
+    def test_the_server_is_also_selected_in_its_combo(self):
+        # The dialog reads the combo's selection; setting only the text left a
+        # correct login looking like `Invalid account`.
+        self.dialog["edits"].append(
+            {
+                "hwnd": 504,
+                "combo": 604,
+                "top": 100,
+                "left": 10,
+                "text": "",
+                "password": False,
+            }
+        )
+        fake = self.FakeUser32()
+        fake.combo_items = {604: {"XMGlobal-MT5 9": 707}}
+
+        self.assertTrue(self.fill(fake))
+
+        self.assertEqual(fake.selection[604], 707)
+        self.assertIn((500, (sup.CBN_SELCHANGE << 16) | 604, 604), fake.notifications)
+        self.assertIn((500, (sup.CBN_SELENDOK << 16) | 604, 604), fake.notifications)
+
+    def test_a_box_that_lost_its_server_is_pressed_once_more(self):
+        # MT5 answers `Invalid account` when the server is missing, which is the
+        # same answer a wrong password gets. One more press with the server
+        # typed again is what tells them apart - and the second press signs in.
+        self.dialog["edits"].append(
+            {
+                "hwnd": 504,
+                "combo": 604,
+                "top": 100,
+                "left": 10,
+                "text": "",
+                "password": False,
+            }
+        )
+        fake = self.FakeUser32()
+        fake.visible = True
+        presses = []
+
+        def answer(fake):
+            presses.append(fake.held.get(604))
+            if len(presses) == 1:
+                # The box stayed open and the server field came back empty.
+                fake.visible = True
+                fake.held.pop(604, None)
+            else:
+                fake.visible = False
+
+        fake.on_press = answer
+        out = io.StringIO()
+
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(self.fill(fake))
+
+        # Both presses carried the server; MT5 dropped it after the first one.
+        self.assertEqual(presses, ["XMGlobal-MT5 9", "XMGlobal-MT5 9"])
+        self.assertEqual(fake.writes.count((604, "XMGlobal-MT5 9")), 2)
+        self.assertIn("typing it again", out.getvalue())
+
+    def test_a_refusal_with_the_server_still_there_is_the_password_problem(self):
+        self.dialog["edits"].append(
+            {
+                "hwnd": 504,
+                "combo": 604,
+                "top": 100,
+                "left": 10,
+                "text": "",
+                "password": False,
+            }
+        )
+        fake = self.FakeUser32()
+        # The server is still in the combo and still selected, so the refusal is
+        # the credential and no second press is spent on it.
+        fake.combo_items = {604: {"XMGlobal-MT5 9": 707}}
+        fake.visible = True
+        fake.closes = False
+        presses = []
+        fake.on_press = lambda f: presses.append(f.held.get(604))
+
+        sup._USER32 = fake
+        # This host's own journal for that folder decides the verdict otherwise.
+        with mock.patch.object(sup.time, "sleep", lambda _s: None), \
+                mock.patch.object(sup, "terminal_asked_broker", lambda *a: True), \
+                self.assertRaises(sup.WrongPassword):
+            sup.fill_login_dialog(
+                r"C:\MT5-Fleet\slot-01\terminal64.exe",
+                337339457,
+                "invest0r-pw",
+                "XMGlobal-MT5 9",
+                timeout=2,
+                windows=[self.dialog],
+            )
+
+        self.assertEqual(presses, ["XMGlobal-MT5 9"])
+
+    def test_a_box_that_never_contacted_the_broker_is_not_a_wrong_password(self):
+        # A folder MT5 has never authenticated answers its Login box locally and
+        # writes nothing: the credential was never refused, so the slot must be
+        # free to take the login to the command line instead of retiring it.
+        fake = self.FakeUser32()
+        fake.visible = True
+        fake.closes = False
+
+        sup._USER32 = fake
+        out = io.StringIO()
+        with mock.patch.object(sup.time, "sleep", lambda _s: None), \
+                mock.patch.object(sup, "terminal_asked_broker", lambda *a: False), \
+                contextlib.redirect_stdout(out):
+            self.assertFalse(
+                sup.fill_login_dialog(
+                    r"C:\MT5-Fleet\slot-01\terminal64.exe",
+                    337339457,
+                    "invest0r-pw",
+                    "XMGlobal-MT5 9",
+                    timeout=2,
+                    windows=[self.dialog],
+                )
+            )
+
+        self.assertIn("without contacting the broker", out.getvalue())
+
+    def test_a_server_the_box_will_not_take_never_presses_login(self):
+        self.dialog["edits"].append(
+            {
+                "hwnd": 504,
+                "combo": 604,
+                "top": 100,
+                "left": 10,
+                "text": "",
+                "password": False,
+            }
+        )
+        fake = self.FakeUser32(refuse={604})
+
+        self.assertFalse(self.fill(fake))
+
+        self.assertEqual(fake.pressed, [])
+
     def test_a_password_field_holding_something_else_is_not_submitted(self):
         fake = self.FakeUser32(refuse={502})
         fake.held[502] = "stale-password"
@@ -2863,6 +3411,7 @@ class FillLoginBoxTests(unittest.TestCase):
         sup._USER32 = fake
         with mock.patch.object(sup.time, "monotonic", lambda: next(clock)), \
                 mock.patch.object(sup.time, "sleep", lambda _s: None), \
+                mock.patch.object(sup, "terminal_asked_broker", lambda *a: True), \
                 self.assertRaises(sup.WrongPassword) as raised:
             sup.fill_login_dialog(
                 r"C:\MT5-Fleet\slot-01\terminal64.exe",
@@ -4745,6 +5294,7 @@ class SlotLoginDialogTests(unittest.TestCase):
                 "stop_terminal_process",
                 "warn_if_never_authenticated",
                 "warn_if_no_algo_trading",
+                "share_servers",
                 "_credential_sessions",
                 "mt5",
             )
@@ -4755,6 +5305,7 @@ class SlotLoginDialogTests(unittest.TestCase):
         sup.stop_terminal_process = lambda path: self.stopped.append(path)
         sup.warn_if_never_authenticated = lambda *a, **k: None
         sup.warn_if_no_algo_trading = lambda path: None
+        sup.share_servers = lambda *a, **k: None
         sup._credential_sessions = set()
         sup.time.sleep = lambda seconds: None
         self.addCleanup(self.restore)
@@ -4798,36 +5349,43 @@ class SlotLoginDialogTests(unittest.TestCase):
 
         self.assertEqual(self.stopped, [self.exe])
 
-    def test_starts_the_slot_with_the_account_on_the_command_line(self):
-        spawned = []
+    def test_starts_the_slot_with_the_account_in_a_config_ini(self):
+        # MT5 has no /password: or /server: switch; those were ignored and the
+        # terminal came up on its Login box. Credentials belong in the [Common]
+        # section of the INI passed to the documented /config: switch.
+        spawned, contents = [], []
         sup.mt5 = SeededMt5(486046720)
 
-        with mock.patch("subprocess.Popen", lambda args, **kw: spawned.append(args)):
+        def popen(args, **_kwargs):
+            spawned.append(args)
+            ini = Path(args[-1][len("/config:"):])
+            contents.append((ini, ini.read_text(encoding="utf-16")))
+
+        with mock.patch("subprocess.Popen", popen):
             self.assertTrue(
                 sup.login_via_command_line(
                     self.exe, 486046720, "pw", "Exness-MT5Trial10"
                 )
             )
 
-        self.assertEqual(
-            spawned,
-            [
-                [
-                    self.exe,
-                    "/portable",
-                    "/login:486046720",
-                    "/password:pw",
-                    "/server:Exness-MT5Trial10",
-                ]
-            ],
-        )
+        self.assertEqual(spawned[0][:2], [self.exe, "/portable"])
+        self.assertTrue(spawned[0][-1].startswith("/config:"))
+        ini, text = contents[0]
+        self.assertIn("[Common]", text)
+        self.assertIn("Login=486046720", text)
+        self.assertIn("Password=pw", text)
+        self.assertIn("Server=Exness-MT5Trial10", text)
+        self.assertIn("KeepPrivate=1", text)
+        # The plaintext password must not be left beside the terminal.
+        self.assertFalse(ini.exists())
         # The dialog holds the pipe: the old process is closed before the new one.
         self.assertEqual(self.stopped, [self.exe])
 
     def test_a_terminal_that_came_up_on_another_account_is_refused(self):
+        spawned = []
         sup.mt5 = SeededMt5(1001384187)
 
-        with mock.patch("subprocess.Popen", lambda args, **kw: None):
+        with mock.patch("subprocess.Popen", lambda args, **kw: spawned.append(args)):
             self.assertFalse(
                 sup.login_via_command_line(
                     self.exe,
@@ -4837,6 +5395,10 @@ class SlotLoginDialogTests(unittest.TestCase):
                     settle_seconds=0,
                 )
             )
+
+        # A failed start must clean the credential file up too.
+        ini = Path(spawned[0][-1][len("/config:"):])
+        self.assertFalse(ini.exists(), f"{ini} still holds the password")
 
     def test_a_slot_that_times_out_is_reopened_with_its_login(self):
         sup.mt5 = FakeMt5([("fail", (-10005, "IPC timeout"))])
@@ -5586,6 +6148,11 @@ class BrokerServerListTests(unittest.TestCase):
         self._saved_store = sup.SERVERS_STORE
         self.addCleanup(setattr, sup, "SERVERS_STORE", self._saved_store)
         sup.SERVERS_STORE = str(Path(self.tmp.name) / "servers.dat")
+        # A host .env that runs portable must not turn an install case below
+        # into a portable one.
+        self._saved_portable = sup.MT5_PORTABLE
+        self.addCleanup(setattr, sup, "MT5_PORTABLE", self._saved_portable)
+        sup.MT5_PORTABLE = False
         # A MetaTrader install or MetaQuotes folder on the machine running the
         # tests must not leak into "the biggest broker list on this host".
         self._saved_path = sup.MT5_PATH
@@ -5647,6 +6214,18 @@ class BrokerServerListTests(unittest.TestCase):
 
         self.assertTrue(sup.adopt_servers(slot))
         self.assertEqual(self.servers_of(slot), b"exness+xm")
+
+    def test_a_fresh_portable_slot_gets_the_servers_before_its_first_start(self):
+        # A brand-new slot has no accounts.dat or terminal.ini yet, so nothing
+        # recognises it as portable - and requiring that recognition is why it
+        # started without the host's brokers and failed with an unknown server.
+        binary = make_terminal(self.tmp.name, "slot-04")
+        (Path(binary).parent / "config").mkdir(parents=True, exist_ok=True)
+        Path(sup.SERVERS_STORE).write_bytes(b"exness+xm")
+
+        self.assertFalse(sup.adopt_servers(binary))
+        self.assertTrue(sup.adopt_servers(binary, force_portable=True))
+        self.assertEqual(self.servers_of(binary), b"exness+xm")
 
     def test_an_install_never_gets_a_copy_written_beside_its_exe(self):
         # A Program Files install keeps its data under %APPDATA%: a servers.dat
@@ -5746,6 +6325,11 @@ class HostBrokerListTests(unittest.TestCase):
         self._saved_store = sup.SERVERS_STORE
         self.addCleanup(setattr, sup, "SERVERS_STORE", self._saved_store)
         sup.SERVERS_STORE = str(Path(self.tmp.name) / "servers.dat")
+        # A host .env that runs portable must not turn an install case below
+        # into a portable one.
+        self._saved_portable = sup.MT5_PORTABLE
+        self.addCleanup(setattr, sup, "MT5_PORTABLE", self._saved_portable)
+        sup.MT5_PORTABLE = False
         # A MetaTrader install or MetaQuotes folder on the machine running the
         # tests must not leak into "the biggest broker list on this host".
         self._saved_path = sup.MT5_PATH
