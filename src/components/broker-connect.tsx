@@ -11,6 +11,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { authedFetch } from '@/lib/api'
+import { supabase } from '@/lib/supabase'
 import { useToast } from '@/components/toast'
 import BrokerPicker, { ServerSuggestions } from '@/components/broker-picker'
 
@@ -46,6 +47,33 @@ const LABEL: Record<Status, string> = {
   disconnected: 'Disconnected',
 }
 
+/**
+ * A line from `sync_events`: what the sync host did, written when it happened.
+ *
+ * The status above is a single value, so a customer who disconnected yesterday
+ * and asks support today about a failed sync sees only the latest attempt. These
+ * are the events behind that value.
+ */
+interface SyncEvent {
+  kind: string
+  detail: Record<string, unknown> | null
+  created_at: string
+}
+
+function activityLabel(event: SyncEvent): string {
+  if (event.kind === 'sync.forfeited') {
+    const slot = event.detail?.slot
+    return typeof slot === 'number'
+      ? `Sync session ended — sync slot ${slot} stays yours`
+      : 'Sync session ended — your sync slot stays yours'
+  }
+  if (event.kind === 'sync.disconnected') {
+    return 'Disconnected — stored password deleted, sync session closed'
+  }
+  // A kind this build does not know yet is still history worth showing.
+  return event.kind.replace(/^sync\./, '').replace(/_/g, ' ')
+}
+
 function since(iso?: string | null): string {
   if (!iso) return 'not yet'
   const elapsed = Date.now() - new Date(iso).getTime()
@@ -70,6 +98,7 @@ export default function BrokerConnect() {
   const [password, setPassword] = useState('')
   const [problem, setProblem] = useState('')
   const [stalled, setStalled] = useState(false)
+  const [events, setEvents] = useState<SyncEvent[]>([])
   const pendingSince = useRef<number | null>(null)
 
   const load = useCallback(async () => {
@@ -88,6 +117,14 @@ export default function BrokerConnect() {
         if (next.broker) setBroker((current) => current || next.broker!)
         if (next.server) setServer((current) => current || next.server!)
       }
+      // Best effort: an empty or unreadable history must not stop the customer
+      // from connecting, so its failure is not surfaced here.
+      const { data: activity } = await supabase
+        .from('sync_events')
+        .select('kind, detail, created_at')
+        .order('created_at', { ascending: false })
+        .limit(8)
+      if (activity) setEvents(activity as SyncEvent[])
     } catch {
       // Falls through to the form: a status read failure must not block setup.
     } finally {
@@ -415,6 +452,23 @@ export default function BrokerConnect() {
             wrong.
           </p>
         </form>
+      )}
+
+      {events.length > 0 && (
+        <div className="mt-5 border-t border-border pt-4">
+          <h3 className="text-xs font-medium text-gray-400 mb-2">Recent activity</h3>
+          <ul className="space-y-1.5">
+            {events.map((event) => (
+              <li
+                key={`${event.kind}-${event.created_at}`}
+                className="flex items-start justify-between gap-3 text-xs"
+              >
+                <span className="text-gray-300">{activityLabel(event)}</span>
+                <span className="text-gray-500 flex-shrink-0">{since(event.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   )
