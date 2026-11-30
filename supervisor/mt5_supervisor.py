@@ -121,24 +121,12 @@ MAX_ACCOUNTS = max(0, int(os.environ.get("MAX_ACCOUNTS", "0")))
 # waiting for a turn. MT5_FLEET_DIRS lists those directories, one per slot.
 FLEET_SIZE = max(0, int(os.environ.get("FLEET_SIZE", "0")))
 MT5_FLEET_DIRS = os.environ.get("MT5_FLEET_DIRS", "")
-# A slot keeps its account while watching, so with every slot taken a new
-# sign-in would wait forever. Once a slot has watched for this long and another
-# account is waiting for a terminal, it hands its account back to the rotation.
-# Long enough that a busy account is not interrupted, short enough that a
-# spare account gets a turn within a cycle or two.
-FLEET_MIN_HOLD_SECONDS = float(os.environ.get("FLEET_MIN_HOLD_SECONDS", "60"))
 # How often a fleet slot asks whether its account is still connected. A customer
 # who presses Disconnect must get the terminal back for the next sign-in in
 # seconds, not after a whole CYCLE_SECONDS, and a fleet slot pays no claim() for
 # that answer, so this poll runs on its own, faster interval. 0 checks on every
 # watch tick. Capped by CYCLE_SECONDS, which already covers online rows.
 FLEET_STATUS_SECONDS = max(0.0, float(os.environ.get("FLEET_STATUS_SECONDS", "5")))
-# How many folders one account may be handed to in a single round. A folder that
-# answers `IPC timeout` cannot log in at all until it has authenticated once by
-# hand, and no retry changes that, so the account is moved to another slot
-# instead of waiting out the failure cooldown. The cap stops a host whose every
-# folder is in that state from spinning through the whole fleet in one go.
-SLOT_ATTEMPTS = 3
 # How long a slot may hold an account without reporting back at all. A worker
 # that is wedged (a terminal that never answers, a watch loop that never exits)
 # used to hold its account forever: the app showed `Connecting`, the row was not
@@ -146,7 +134,7 @@ SLOT_ATTEMPTS = 3
 # first sync of a year of history really does take a while; this is the point at
 # which the slot is assumed dead rather than slow.
 JOB_TIMEOUT_SECONDS = int(os.environ.get("JOB_TIMEOUT_SECONDS", "1800"))
-# How long a folder that refused a login stays out of the rotation. Long enough
+# How long a folder that refused a login stays out of service. Long enough
 # that a host problem is not re-tested on every cycle, short enough that a folder
 # fixed by hand while the supervisor is running is used again on its own.
 FOLDER_RETRY_SECONDS = 1800
@@ -4083,7 +4071,7 @@ def account_withdrawn(user_id):
     return state is not None and state.get("status") == "disconnected"
 
 
-def watch(row, terminal=None, contended=True, should_yield=None, progress=None):
+def watch(row, terminal=None, contended=True, progress=None):
     """
     Stay logged in and journal a close within `WATCH_SECONDS`.
 
@@ -4300,15 +4288,6 @@ def watch(row, terminal=None, contended=True, should_yield=None, progress=None):
                             f"{reason}; releasing the terminal"
                         )
                         return disconnected
-                    # Fleet only: an account with no terminal to go to. This one
-                    # is only "first" by luck of the queue, so let it take a
-                    # turn.
-                    if should_yield is not None and should_yield():
-                        print(
-                            f"  {user_id[:8]}… another account is waiting; "
-                            "yielding the terminal"
-                        )
-                        return
             except Exception as error:  # noqa: BLE001
                 # Only two things take a slot away from an account: a Disconnect
                 # in the app, and a plan that no longer covers syncing. Everything
@@ -4479,53 +4458,32 @@ def is_folder_failure(error):
     return any(hint in text for hint in FOLDER_FAILURE_HINTS)
 
 
-def next_slot_for_retry(user_id, free, folder_bad, attempted, limit=SLOT_ATTEMPTS):
-    """Another slot to hand this account, or None when the failure is real.
+def retire_folder(slot, error, folder_bad, terminals=()):
+    """Take a folder that cannot log in out of service, without moving its account.
 
-    A fleet slot owns a terminal, but the account does not own the slot: a folder
-    that cannot log in is a host fault, and leaving the account `failed` for the
-    ten-minute cooldown because the one slot that was free happens to be that
-    folder is what turned a single bad copy into hours of missing trades. Slots
-    that have already refused this account are not tried twice, and neither is
-    one known to be unusable, so a host with a couple of broken copies still
-    journals from the healthy ones in the same cycle.
+    The account keeps its slot: its terminal, its history and its saved login live
+    in that folder, and handing it to another folder is what spread one refused
+    login across the fleet. So the folder is retired for `FOLDER_RETRY_SECONDS`
+    and the account waits for it - the customer's row says `failed` and is retried
+    after the cooldown, on the same folder, until it is repaired.
+
+    Returns whether the folder was newly retired. A rejected password or a lapsed
+    plan is not a folder problem and retires nothing.
     """
-    tried = attempted.setdefault(user_id, set())
-    if len(tried) >= limit:
-        return None
-    for slot in list(free):
-        if slot in folder_bad or slot in tried:
-            continue
-        free.remove(slot)
-        tried.add(slot)
-        return slot
-    return None
-
-
-def retire_folder_after_failure(done, free, folder_bad, attempted, terminals=()):
-    """Take a folder that refused a login out of the rotation, and pick the next.
-
-    Returns the slot that should take this account now, or None when the folder
-    is not the problem (a rejected password, a lapsed plan) or when the account
-    has already been through its share of folders and the failure is worth
-    reporting.
-    """
-    error = done["error"]
-    slot = done["slot"]
     if not is_folder_failure(error):
-        return None
+        return False
+    if slot in folder_bad:
+        return False
+    folder_bad[slot] = time.time()
     where = terminals[slot] if 0 <= slot < len(terminals) else f"slot {slot}"
-    if slot not in folder_bad:
-        folder_bad[slot] = time.time()
-        if slot in free:
-            free.remove(slot)
-        print(
-            f"  [warn] {where} cannot log in ({str(error)[:160]}); that folder "
-            "stays out of the rotation until it has been logged in once by hand"
-        )
-        save_folder_bad(folder_bad)
-    attempted.setdefault(done["row"]["user_id"], set()).add(slot)
-    return next_slot_for_retry(done["row"]["user_id"], free, folder_bad, attempted)
+    print(
+        f"  [warn] {where} cannot log in ({str(error)[:160]}); that folder stays "
+        "out of service until it has been logged in once by hand. Its account "
+        "waits for it rather than moving to another slot",
+        flush=True,
+    )
+    save_folder_bad(folder_bad)
+    return True
 
 
 def folder_state_file():
@@ -4545,7 +4503,7 @@ def load_folder_bad(terminals=()):
 
     The list lived only in memory, and restarting the supervisor is exactly what
     an operator does when the fleet looks stuck - which put every refused folder
-    straight back in the rotation and spent the next account's attempts on it
+    straight back in service and spent the next account's attempts on it
     again. Only entries younger than `FOLDER_RETRY_SECONDS` and belonging to a
     slot that still exists are returned.
     """
@@ -4583,6 +4541,101 @@ def save_folder_bad(folder_bad):
         os.replace(staging, path)
     except OSError as error:
         print(f"  [warn] could not write {path}: {error}", flush=True)
+
+
+def slot_state_file():
+    """Where the account that owns each slot is remembered across a restart.
+
+    Beside the shared login file, because both are host state: one is what makes
+    a folder log in, this is which customer that folder belongs to.
+    """
+    override = os.environ.get("MT5_SLOT_STATE")
+    if override:
+        return Path(override)
+    return Path(ACCOUNTS_STORE).parent / "slot-owners.json"
+
+
+def load_slot_owners(terminals=()):
+    """Which account owns which slot, as the last run left it.
+
+    A slot is a customer's for as long as their plan runs, so the assignment
+    cannot live in the supervisor's memory: a restart is routine here, and it
+    used to be what reshuffled every account onto a different folder - and a
+    different folder is the one thing that made a refused login spread. Entries
+    for a slot this host no longer has are dropped.
+    """
+    try:
+        saved = json.loads(slot_state_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(saved, dict):
+        return {}
+    owners = {}
+    for key, user_id in saved.items():
+        try:
+            slot = int(key)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(user_id, str) or not user_id:
+            continue
+        if slot < 0 or (terminals and slot >= len(terminals)):
+            continue
+        owners[slot] = user_id
+    return owners
+
+
+def save_slot_owners(owners):
+    """Write the slot assignments down, so a restart does not reshuffle them."""
+    path = slot_state_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staging = path.with_name(path.name + ".new")
+        staging.write_text(
+            json.dumps({str(slot): user for slot, user in sorted(owners.items())}),
+            encoding="utf-8",
+        )
+        os.replace(staging, path)
+    except OSError as error:
+        print(f"  [warn] could not write {path}: {error}", flush=True)
+
+
+def release_slot_owner(owners, user_id):
+    """Give up the slot an account owned; the slot it had, or None.
+
+    Only a plan that no longer covers syncing calls this. A Disconnect in the app
+    does not: the customer keeps the folder their terminal and history live in,
+    and it is waiting for them when they connect again.
+    """
+    for slot, user in list(owners.items()):
+        if user == user_id:
+            del owners[slot]
+            save_slot_owners(owners)
+            return slot
+    return None
+
+
+def slot_for_account(user_id, owners, free, busy, quarantined, folder_bad):
+    """Which slot this account runs on now, and whether it just took one.
+
+    An account keeps the slot it first synced on for as long as its plan runs.
+    A folder that refuses a login therefore costs that account a wait, not a move:
+    handing it to another folder is what turned one broken folder into the whole
+    fleet failing, and a folder is where that account's terminal and history are.
+
+    Returns `(slot, newly_owned)`. `(None, False)` means the account is left for a
+    later cycle: its own slot is busy or out of service, or no slot is free.
+    """
+    for slot, owner in owners.items():
+        if owner != user_id:
+            continue
+        if slot in busy or slot in quarantined or slot in folder_bad:
+            return None, False
+        return slot, False
+    for slot in list(free):
+        if slot in owners or slot in busy or slot in quarantined or slot in folder_bad:
+            continue
+        return slot, True
+    return None, False
 
 
 def acquire_instance_lock(path=None):
@@ -4646,7 +4699,7 @@ def enqueue_slot_job(slot, row, job_queues):
     job_queues[slot].put((row["user_id"], row))
 
 
-def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None, beat=None):
+def fleet_worker(slot, terminal, jobs, results, log_path=None, beat=None):
     """One terminal, one account at a time, in its own process.
 
     A process rather than a thread because the MetaTrader5 package keeps one IPC
@@ -4671,7 +4724,6 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None, bea
         _, row = job
         error = ""
         withdrawn = False
-        started = time.monotonic()
         print(
             f"[slot {slot}] {row['user_id'][:8]}… {row.get('server') or '?'} "
             f"({row.get('account_login') or '?'}) start",
@@ -4691,21 +4743,17 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None, bea
 
         progress()
 
-        def should_yield():
-            """True once holding this account is keeping another one waiting."""
-            if waiting is None or waiting.value <= 0:
-                return False
-            return time.monotonic() - started >= FLEET_MIN_HOLD_SECONDS
-
         try:
             sync_one(row, terminal)
             if WATCH_SECONDS > 0:
+                # This slot is the account's for as long as its plan runs, so
+                # there is nobody to hand the terminal to: only a Disconnect or
+                # a lapse ends this watch.
                 withdrawn = (
                     watch(
                         row,
                         terminal,
                         contended=False,
-                        should_yield=should_yield,
                         progress=progress,
                     )
                     is True
@@ -4736,13 +4784,15 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None, bea
         if error or withdrawn:
             # A failed attempt or an explicit app disconnect must not leave the
             # previous account attached to a fleet folder. Stop it and restore
-            # the seed before making this slot available to another user. When
-            # the terminal refuses to close, quarantine the slot rather than
-            # rewrite its account file under a live process.
+            # the seed; the slot itself stays with that account, so the next
+            # session there is a first attempt again. When the terminal refuses
+            # to close, quarantine the slot rather than rewrite its account file
+            # under a live process.
             quarantined = reset_slot(terminal) is False
         if withdrawn:
-            # After the reset, so the event says the slot really is back in the
-            # pool rather than "about to be".
+            # After the reset, so the event says the session really ended rather
+            # than "about to". The slot is kept for this account; `sync.forfeited`
+            # is the event's stable name for a session the customer ended.
             report_event(
                 row["user_id"],
                 "sync.forfeited",
@@ -4769,25 +4819,28 @@ def fleet_worker(slot, terminal, jobs, results, waiting=None, log_path=None, bea
 
 
 def free_slots(size, folder_bad=()):
-    """Every slot starts free except the folders that refused a login.
+    """Slots no folder has been retired from.
 
-    The retired list is remembered across restarts so a bad folder cannot take
-    the first account after a deploy, which is exactly when an operator restarts
-    the supervisor.
+    Ownership is applied on top of this by `run_fleet`: a slot that belongs to an
+    account is not free for anybody else, even while that account is
+    disconnected. The retired list is remembered across restarts so a bad folder
+    cannot take a new sign-in after a deploy, which is exactly when an operator
+    restarts the supervisor.
     """
     return [slot for slot in range(size) if slot not in folder_bad]
 
 
-def fleet_summary(size, free, busy, forfeited, quarantined):
-    """One line saying how much of the fleet is actually serving accounts.
+def fleet_summary(size, free, busy, held, quarantined):
+    """One line saying how much of the fleet is serving accounts, and how much is
+    held.
 
-    A forfeited slot is free already: its account disconnected on purpose and
-    its terminal was closed. It is counted separately because it is capacity a
-    customer gave up, not capacity that is in use.
+    `free` is slots no account owns: the only ones a new sign-in can take. `held`
+    is slots whose account is disconnected but keeps its place - capacity in
+    reserve for a returning customer, not capacity in use.
     """
     return (
-        f"  [fleet] {len(free)} free, {len(busy)} in use of {size}; "
-        f"{len(forfeited)} forfeited, {len(quarantined)} quarantined"
+        f"  [fleet] {len(free)} free, {len(busy)} in use, {len(held)} held for a "
+        f"disconnected account of {size}; {len(quarantined)} quarantined"
     )
 
 
@@ -4863,12 +4916,15 @@ def login_box_summary(size, stuck):
 
 
 def run_fleet():
-    """Hand each account this host owns to a terminal of its own.
+    """Give each account a slot of its own, and leave it there.
 
-    A slot holds its account for as long as it stays connected, so the fleet's
-    real capacity is FLEET_SIZE accounts at the same time. The slot returns to
-    the pool when its account disconnects, goes stale for a refresh's worth of
-    time, or fails; the account is re-claimed on a later cycle like any other.
+    A slot belongs to the first account that syncs on it for as long as that
+    account's plan runs. A Disconnect does not give the slot up: the terminal is
+    closed and its seed restored, the folder stays reserved, and the account is
+    back on the same terminal when it reconnects. Only a plan that ends releases
+    a slot - the customer keeps the folder their terminal, history and saved
+    login live in, and a folder that refuses a login costs them a wait instead of
+    a move, which is what used to spread one failure across the fleet.
     """
     free_mb = available_memory_mb()
     size = capacity_slots(FLEET_SIZE, available_mb=free_mb)
@@ -4884,17 +4940,14 @@ def run_fleet():
             f"[capacity] FLEET_SIZE={FLEET_SIZE} but only {size} slot(s) fit in "
             f"{free_mb} MB free ({SLOT_MEMORY_MB} MB per slot, "
             f"{MEMORY_RESERVE_MB} MB reserved); starting {size}. Accounts beyond "
-            "that still sync, in rotation — raise the host's memory to serve "
-            "more at once.",
+            "that wait for a slot to be released - raise the host's memory to "
+            "serve more at once.",
             flush=True,
         )
     # One work queue per worker: retries and normal assignments must run on the
     # exact terminal slot recorded in `busy`. Results remain shared because any
     # worker may finish first.
     job_queues, results = [mp.Queue() for _ in range(size)], mp.Queue()
-    # How many accounts are waiting for a terminal right now. Shared, because it
-    # is the slots that have to decide to give one back.
-    waiting = mp.Value("i", 0)
     # When each slot last showed progress, so a healthy watch is not mistaken
     # for a worker that never reported (see `progress` in `fleet_worker`).
     beat = mp.Array("d", [time.monotonic() for _ in range(size)])
@@ -4907,7 +4960,6 @@ def run_fleet():
                 terminals[slot],
                 job_queues[slot],
                 results,
-                waiting,
                 str(Path(__file__).with_name(f"fleet-slot-{slot}.log")),
                 beat,
             ),
@@ -4939,13 +4991,24 @@ def run_fleet():
     # restart, instead of only after that slot happens to finish a session. A
     # retired folder is skipped: its file is the attempt that failed.
     publish_newest_hand_login(terminals, skip=set(folder_bad))
-    # A folder that refused every login before this restart must not be first in
-    # line for the next account: that is the whole point of remembering it.
-    free = free_slots(size, folder_bad)
+    # Which account owns each slot, as the last run left it. A restart is routine
+    # here, and it must not move anybody onto a different folder.
+    owners = load_slot_owners(terminals)
+    if owners:
+        print(
+            f"  [fleet] {len(owners)} slot(s) belong to an account from an "
+            "earlier run; each keeps the folder it had",
+            flush=True,
+        )
+    # Only a slot nobody owns can take a new sign-in; a slot a folder has been
+    # retired from is not offered to anyone until it is repaired.
+    free = [
+        slot for slot in free_slots(size, folder_bad) if slot not in owners
+    ]
     if folder_bad:
         print(
-            f"  [fleet] {len(folder_bad)} slot(s) still out of the rotation: "
-            "their folder has not logged in since it was retired",
+            f"  [fleet] {len(folder_bad)} slot(s) still out of service: their "
+            "folder has not logged in since it was retired",
             flush=True,
         )
     # What a previous run left behind: a slot sitting on MT5's Login box holds
@@ -4955,12 +5018,12 @@ def run_fleet():
     # against the recovery instead of assumed.
     stuck = {slot: time.monotonic() for slot in slots_on_login_box(terminals)}
     print(login_box_summary(size, stuck), flush=True)
-    # Which slots this account has already been refused by in its current round.
-    attempted = {}
-    # Slots whose account disconnected on purpose and left the terminal behind.
-    # The slot is already free; this is what the log reports as forfeited until a
-    # new account is given the folder.
-    forfeited = {}
+    # Accounts whose plan has ended in this run. Their slot is released, and the
+    # automatic retry does not grab another one every cooldown: a lapsed account
+    # waiting for its card to be renewed must not hold a folder a paying customer
+    # could use. A reconnect from the app arrives as `pending` and is let through,
+    # which is how a renewed customer gets a slot back.
+    lapsed = set()
     reported = None
     # Accounts the last successful claim saw with no free slot. Zero until one
     # actually waits, so startup stays quiet.
@@ -4971,9 +5034,15 @@ def run_fleet():
             if stuck:
                 report_login_box_cleared(stuck, terminals)
             for slot in release_quarantined(quarantined, terminals):
-                print(f"  slot {slot} is free again; returning it to the rotation")
-                if slot not in free:
-                    free.append(slot)
+                if slot in owners:
+                    print(
+                        f"  slot {slot} is usable again; it stays with "
+                        f"{owners[slot][:8]}…"
+                    )
+                else:
+                    print(f"  slot {slot} is free again; a new sign-in can take it")
+                    if slot not in free:
+                        free.append(slot)
             now = time.monotonic()
             wall = time.time()
             expired = False
@@ -4984,9 +5053,13 @@ def run_fleet():
                 expired = True
                 print(
                     f"  slot {slot} gets another try: its folder has been out of "
-                    f"the rotation for {FOLDER_RETRY_SECONDS // 60} minutes"
+                    f"service for {FOLDER_RETRY_SECONDS // 60} minutes"
                 )
-                if slot not in free and slot not in quarantined:
+                if (
+                    slot not in owners
+                    and slot not in free
+                    and slot not in quarantined
+                ):
                     free.append(slot)
             if expired:
                 save_folder_bad(folder_bad)
@@ -5005,43 +5078,58 @@ def run_fleet():
                     # takes accounts again now instead of waiting out the window.
                     save_folder_bad(folder_bad)
                     print(
-                        f"  slot {done['slot']} logged in again, so it is back "
-                        "in the rotation",
+                        f"  slot {done['slot']} logged in again, so it takes its "
+                        "account's sessions again",
                         flush=True,
                     )
                 if done.get("quarantined"):
                     quarantined.add(done["slot"])
                     print(
-                        f"  [warn] slot {done['slot']} left out of the rotation "
-                        "until its terminal exits"
+                        f"  [warn] slot {done['slot']} left out of service until "
+                        "its terminal exits"
                     )
-                elif done["slot"] not in folder_bad and done["slot"] not in free:
+                elif (
+                    done["slot"] not in owners
+                    and done["slot"] not in folder_bad
+                    and done["slot"] not in free
+                ):
+                    # Nobody owns it, so it goes back in line for a new sign-in.
                     free.append(done["slot"])
                 if done.get("withdrawn"):
-                    forfeited[done["slot"]] = time.monotonic()
                     print(
                         f"  [slot {done['slot']}] account disconnected; terminal "
-                        "closed and the slot is back in the pool for the next "
-                        "sign-in",
+                        "closed, and the slot stays reserved for that account "
+                        "until its plan ends",
                         flush=True,
                     )
                 if not error:
-                    attempted.pop(user_id, None)
+                    lapsed.discard(user_id)
                     continue
-                slot = retire_folder_after_failure(
-                    done, free, folder_bad, attempted, terminals
-                )
-                if slot is not None:
-                    busy[slot] = user_id
-                    assigned_at[slot] = time.monotonic()
-                    held_row[slot] = done["row"]
-                    enqueue_slot_job(slot, done["row"], job_queues)
-                    print(
-                        f"  {user_id[:8]}… moving to slot {slot}: the folder, "
-                        "not the account, refused the login"
-                    )
-                    continue
-                attempted.pop(user_id, None)
+                if is_lapse(error):
+                    lapsed.add(user_id)
+                    # The one thing that takes a slot away: the plan no longer
+                    # covers syncing, so the folder goes back to the pool for a
+                    # new customer. A Disconnect does not do this.
+                    released = release_slot_owner(owners, user_id)
+                    if released is not None:
+                        print(
+                            f"  [slot {released}] {user_id[:8]}… plan has ended; "
+                            "its slot is free for the next sign-in",
+                            flush=True,
+                        )
+                        if (
+                            released not in quarantined
+                            and released not in folder_bad
+                            and                             released not in free
+                        ):
+                            free.append(released)
+                            # Lowest slot first, so a new sign-in fills the fleet
+                            # in order instead of taking whatever was released.
+                            free.sort()
+                else:
+                    # The folder is out of service; the account keeps it and
+                    # waits, rather than being handed to somebody else's folder.
+                    retire_folder(done["slot"], error, folder_bad, terminals)
                 report_failure(done["row"], error)
 
             # A slot that died mid-account never reports, and without this its
@@ -5075,7 +5163,7 @@ def run_fleet():
                 if stop_terminal_process(terminals[slot]) is False:
                     quarantined.add(slot)
                     print(
-                        f"  [warn] slot {slot} left out of the rotation until "
+                        f"  [warn] slot {slot} left out of service until "
                         "its terminal exits"
                     )
                 elif wedged:
@@ -5085,14 +5173,17 @@ def run_fleet():
                     # below restarts it then.
                     print(
                         f"  [warn] slot {slot}'s worker did not stop after 10 s; "
-                        "the slot stays out of the rotation until it exits",
+                        "the slot stays out of service until it exits",
                         flush=True,
                     )
-                elif slot not in folder_bad and slot not in free:
+                elif (
+                    slot not in owners
+                    and slot not in folder_bad
+                    and slot not in free
+                ):
                     free.append(slot)
                 if not wedged:
                     workers[slot] = spawn(slot)
-                attempted.pop(user_id, None)
                 # Marked failed rather than left `connecting`: the customer sees
                 # a retryable card instead of a spinner that never resolves.
                 report_failure(row, "sync timed out on this host")
@@ -5117,7 +5208,7 @@ def run_fleet():
                     elif slot in folder_bad:
                         # Its folder still needs the one hand login it never got.
                         print(f"  [warn] slot {slot} stays out: its folder cannot log in")
-                    elif slot not in free:
+                    elif slot not in owners and slot not in free:
                         free.append(slot)
                     workers[slot] = spawn(slot)
                     continue
@@ -5132,7 +5223,8 @@ def run_fleet():
                     flush=True,
                 )
                 if (
-                    slot not in free
+                    slot not in owners
+                    and slot not in free
                     and slot not in quarantined
                     and slot not in folder_bad
                 ):
@@ -5149,16 +5241,34 @@ def run_fleet():
 
             assigned = set(busy.values())
             for row in rows:
-                if not free:
-                    break
-                if row["user_id"] in assigned:
+                user_id = row["user_id"]
+                if user_id in assigned:
                     continue
-                slot = free.pop(0)
-                busy[slot] = row["user_id"]
+                if user_id in lapsed and row.get("status") != "pending":
+                    # A retry of a lapsed plan, not a new sign-in: it would be
+                    # refused again, and its folder belongs to whoever renews.
+                    continue
+                slot, newly_owned = slot_for_account(
+                    user_id, owners, free, busy, quarantined, folder_bad
+                )
+                if slot is None:
+                    # Its own slot is busy or out of service, or no slot is free
+                    # for a new account: the row waits, it is not moved.
+                    continue
+                if newly_owned:
+                    owners[slot] = user_id
+                    save_slot_owners(owners)
+                    if slot in free:
+                        free.remove(slot)
+                    print(
+                        f"  [slot {slot}] {user_id[:8]}… keeps this slot from "
+                        "now on: only a plan that ends releases it",
+                        flush=True,
+                    )
+                busy[slot] = user_id
                 assigned_at[slot] = time.monotonic()
                 held_row[slot] = row
-                assigned.add(row["user_id"])
-                forfeited.pop(slot, None)
+                assigned.add(user_id)
                 enqueue_slot_job(slot, row, job_queues)
                 # Named here, in the fleet log, not only in the slot's own file:
                 # the handoff is where an account can disappear if the worker
@@ -5178,7 +5288,6 @@ def run_fleet():
                 waiting_now = sum(
                     1 for row in rows if row["user_id"] not in assigned
                 )
-                waiting.value = waiting_now
                 if waiting_now != reported_waiting:
                     reported_waiting = waiting_now
                     print(
@@ -5188,19 +5297,19 @@ def run_fleet():
                         else "  [fleet] every account has a slot again",
                         flush=True,
                     )
-            # Said once per change, not every cycle: a fleet with a forfeited or
-            # quarantined slot is not broken, but it is running short, and that
-            # should be visible without reading every slot's log. Occupancy is
-            # part of that change: tracking only forfeited/quarantined printed
-            # "14 free, 0 in use" once at startup and then never again, so the
-            # one line anyone reads to find a free slot described the fleet as
-            # it was hours earlier - every slot free while one was serving an
-            # account.
-            counts = (len(free), len(busy), len(forfeited), len(quarantined))
+            # Said once per change, not every cycle: a fleet with a quarantined
+            # slot or a load of held ones is not broken, but it is running short,
+            # and that should be visible without reading every slot's log.
+            # Occupancy is part of that change: tracking only the bad states
+            # printed "14 free, 0 in use" once at startup and then never again,
+            # so the one line anyone reads to find a free slot described the
+            # fleet as it was hours earlier.
+            held = {slot for slot in owners if slot not in busy}
+            counts = (len(free), len(busy), len(held), len(quarantined))
             if counts != reported:
                 reported = counts
                 print(
-                    fleet_summary(size, free, busy, forfeited, quarantined),
+                    fleet_summary(size, free, busy, held, quarantined),
                     flush=True,
                 )
             time.sleep(CYCLE_SECONDS)

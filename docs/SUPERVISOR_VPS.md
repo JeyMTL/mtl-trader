@@ -99,11 +99,11 @@ to log in by hand on the host.
 
 When even that start is refused, the folder is the one thing that cannot be
 fixed from inside the process, and the supervisor stops spending accounts on it:
-the slot is taken out of the rotation (`… cannot log in …; that folder stays out
-of the rotation until it has been logged in once by hand`) and the account is
-handed to the next healthy slot in the same cycle (`moving to slot N: the folder,
-not the account, refused the login`), so its closes keep arriving. The folder is
-tried again after 30 minutes. One that keeps refusing needs the single login MT5
+the slot is taken out of service (`… cannot log in …; that folder stays out of
+service until it has been logged in once by hand. Its account waits for it
+rather than moving to another slot`) and its account waits for that folder
+instead of being handed to another slot, so one broken copy cannot fail three
+accounts in a row. The folder is tried again after 30 minutes. One that keeps refusing needs the single login MT5
 will not accept from a program — `terminal64.exe /portable` in that slot's
 directory, log in, close it — and a host whose copies were all made from a
 terminal that never authenticated needs that once.
@@ -264,9 +264,10 @@ Checklist:
 
   So **30 accounts need a 16 GB host, or two 8 GB hosts** with
   `SUPERVISOR_SHARDS=2` and `SUPERVISOR_SHARD=0`/`1`. Set `FLEET_SIZE=30`
-  either way: the accounts that do not fit a slot still sync in rotation
-  (`FLEET_MIN_HOLD_SECONDS`), so a close lands in a minute or two instead of a
-  couple of seconds — late, never lost.
+  either way: a slot belongs to the account that first syncs on it, so 30 slots
+  serve 30 customers at once and the next sign-in waits for a slot to be
+  released rather than taking one from somebody. Size the host for the number of
+  plans that can be connected at the same time, not for the account list.
 
   Measure your own host before trusting the default:
 

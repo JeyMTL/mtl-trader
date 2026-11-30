@@ -65,12 +65,17 @@ def setUpModule():
     os.environ["MT5_FOLDER_STATE"] = os.path.join(
         _module_state.name, "folders-out.json"
     )
+    # Which account owns which slot is host state too; keep it out of the repo.
+    os.environ["MT5_SLOT_STATE"] = os.path.join(
+        _module_state.name, "slot-owners.json"
+    )
 
 
 def tearDownModule():
     sup.report_event = _real_report_event
     _module_state.cleanup()
     os.environ.pop("MT5_FOLDER_STATE", None)
+    os.environ.pop("MT5_SLOT_STATE", None)
 
 
 def base64_key():
@@ -2813,35 +2818,28 @@ class RetiredFolderTests(unittest.TestCase):
     def test_a_folder_that_refused_a_login_is_written_down_at_once(self):
         bad = {}
 
-        sup.retire_folder_after_failure(
-            {
-                "slot": 0,
-                "error": "no terminal could log in (-> (-10005, 'IPC timeout'))",
-                "row": {"user_id": "u1"},
-            },
-            [0, 1],
+        retired = sup.retire_folder(
+            0,
+            "no terminal could log in (-> (-10005, 'IPC timeout'))",
             bad,
-            {},
             ["C:/slots/0", "C:/slots/1"],
         )
 
+        self.assertTrue(retired)
         self.assertIn(0, bad)
         self.assertEqual(sup.load_folder_bad(["a", "b"]), {0: bad[0]})
+        # The account is not handed anywhere: it waits for this folder, so a bad
+        # copy can no longer spend several accounts' attempts in one round.
+        self.assertEqual(set(bad), {0})
 
     def test_a_folder_that_refused_a_password_is_not_retired(self):
         bad = {}
 
-        sup.retire_folder_after_failure(
-            {
-                "slot": 0,
-                "error": "password is incorrect for account 1",
-                "row": {"user_id": "u1"},
-            },
-            [0],
-            bad,
-            {},
+        retired = sup.retire_folder(
+            0, "password is incorrect for account 1", bad, ["C:/slots/0"]
         )
 
+        self.assertFalse(retired)
         self.assertEqual(bad, {})
 
     def test_an_entry_past_its_window_is_forgotten(self):
@@ -3075,6 +3073,8 @@ class FleetLoopTests(unittest.TestCase):
         "keep_slot_seed",
         "startup_broker_check",
         "load_folder_bad",
+        "load_slot_owners",
+        "save_slot_owners",
         "publish_newest_hand_login",
         "slots_on_login_box",
         "login_box_summary",
@@ -3121,9 +3121,16 @@ class FleetLoopTests(unittest.TestCase):
             def join(self, timeout=None):
                 return None
 
+        def make_queue(*_args, **_kwargs):
+            created = queue.Queue()
+            # The last queue run_fleet creates is the shared results queue, so a
+            # test can deliver a finished job the way a worker would.
+            state["results"] = created
+            return created
+
         sup.mp = types.SimpleNamespace(
             Process=Process,
-            Queue=lambda *a, **k: queue.Queue(),
+            Queue=make_queue,
             Value=lambda _kind, value: types.SimpleNamespace(value=value),
             Array=lambda _kind, values: list(values),
         )
@@ -3133,6 +3140,17 @@ class FleetLoopTests(unittest.TestCase):
         sup.keep_slot_seed = lambda path: None
         sup.startup_broker_check = lambda: None
         sup.load_folder_bad = lambda terminals=(): {}
+        # One run's ownership, in memory: the loop under test must keep the same
+        # account on the same slot from cycle to cycle.
+        self.owners = {}
+        sup.load_slot_owners = lambda terminals=(): dict(self.owners)
+
+        def save(owners):
+            # A released slot disappears from the file, so replace, never merge.
+            self.owners.clear()
+            self.owners.update(owners)
+
+        sup.save_slot_owners = save
         sup.publish_newest_hand_login = lambda terminals, skip=(): None
         sup.slots_on_login_box = lambda terminals: []
         sup.login_box_summary = lambda size, stuck: ""
@@ -3172,6 +3190,72 @@ class FleetLoopTests(unittest.TestCase):
         # handoff the worker never picks up is traceable to a customer.
         self.assertIn("handed this account", out)
         self.assertIn("[slot 0] aaaaaaaa\u2026", out)
+        # And it owns that slot from now on, not just for this cycle.
+        self.assertIn("keeps this slot from now on", out)
+        self.assertEqual(self.owners, {0: "aaaaaaaa-1"})
+
+    def test_an_ended_plan_frees_the_slot_for_a_new_sign_in(self):
+        def on_cycle(cycle, state):
+            if cycle == 1:
+                state["results"].put(
+                    {
+                        "slot": 1,
+                        "row": {"user_id": "bbbbbbbb-2"},
+                        "error": "ingest rejected (402): upgrade_required",
+                        "quarantined": False,
+                        "withdrawn": False,
+                    }
+                )
+
+        def rows(cycle):
+            if cycle == 1:
+                return [self.row("aaaaaaaa-1"), self.row("bbbbbbbb-2")]
+            if cycle == 2:
+                # The lapsed row is retried by the API, and a new customer signs
+                # in at the same time: only the new sign-in may take a slot.
+                retried = {"user_id": "bbbbbbbb-2", "status": "failed"}
+                return [retried, self.row("cccccccc-3")]
+            return []
+
+        out, _state = self.run_cycles(
+            size=3,
+            rows=rows,
+            cycles=2,
+            on_cycle=on_cycle,
+        )
+
+        self.assertIn("plan has ended", out)
+        # The lapsed account gave its slot up; the new sign-in took it, and the
+        # retry did not take the free one.
+        self.assertEqual(self.owners, {0: "aaaaaaaa-1", 1: "cccccccc-3"})
+
+    def test_a_disconnect_keeps_the_slot_reserved(self):
+        def on_cycle(cycle, state):
+            if cycle == 1:
+                state["results"].put(
+                    {
+                        "slot": 0,
+                        "row": {"user_id": "aaaaaaaa-1"},
+                        "error": "",
+                        "quarantined": False,
+                        "withdrawn": True,
+                    }
+                )
+
+        out, _state = self.run_cycles(
+            size=1,
+            rows=lambda cycle: [self.row("aaaaaaaa-1")]
+            if cycle == 1
+            else [self.row("bbbbbbbb-2")],
+            cycles=2,
+            on_cycle=on_cycle,
+        )
+
+        self.assertIn("the slot stays reserved for that account", out)
+        # The slot is not offered to the waiting sign-in: it is still the
+        # disconnected customer's until their plan ends.
+        self.assertEqual(self.owners, {0: "aaaaaaaa-1"})
+        self.assertIn("1 account(s) waiting for a free slot", out)
 
     def test_a_worker_that_exits_between_jobs_is_restarted_at_once(self):
         out, state = self.run_cycles(
@@ -3200,18 +3284,18 @@ class FleetLoopTests(unittest.TestCase):
 class FleetSummaryTests(unittest.TestCase):
     """How much of the fleet is serving accounts, and what it lost."""
 
-    def test_it_counts_free_in_use_forfeited_and_quarantined_slots(self):
+    def test_it_counts_free_in_use_held_and_quarantined_slots(self):
         line = sup.fleet_summary(
             size=4,
             free=[2, 3],
             busy={0: "u1", 1: "u2"},
-            forfeited={3: 0.0},
+            held={3},
             quarantined={1: 0.0},
         )
 
         self.assertIn("2 free", line)
-        self.assertIn("2 in use of 4", line)
-        self.assertIn("1 forfeited", line)
+        self.assertIn("2 in use", line)
+        self.assertIn("1 held for a disconnected account of 4", line)
         self.assertIn("1 quarantined", line)
 
 
@@ -3342,10 +3426,8 @@ class FleetModeTests(unittest.TestCase):
 
         sup.sync_one = lambda sync_row, terminal=None: calls.append(("sync", terminal))
 
-        def fake_watch(
-            watch_row, terminal=None, contended=True, should_yield=None, progress=None
-        ):
-            calls.append(("watch", terminal, contended, should_yield, progress))
+        def fake_watch(watch_row, terminal=None, contended=True, progress=None):
+            calls.append(("watch", terminal, contended, progress))
 
         sup.watch = fake_watch
         sup.WATCH_SECONDS = 2
@@ -3358,42 +3440,10 @@ class FleetModeTests(unittest.TestCase):
         self.assertEqual(
             watch_call[:3], ("watch", "C:/fleet/slot-1/terminal64.exe", False)
         )
-        # The yield hook exists so a full fleet can hand a terminal to an account
-        # that has none, and it must stay quiet while nobody is waiting.
-        self.assertTrue(callable(watch_call[3]))
-        self.assertFalse(watch_call[3]())
         # The progress hook is what keeps a long watch from looking like a worker
         # that never reported, so the scheduler can restart it.
-        self.assertTrue(callable(watch_call[4]))
+        self.assertTrue(callable(watch_call[3]))
         self.assertEqual(results.get_nowait()["error"], "")
-
-    def test_a_slot_yields_once_another_account_is_waiting(self):
-        jobs, results = queue.Queue(), queue.Queue()
-        row = {"user_id": "row-3", "status": "pending"}
-        hooks = {}
-        jobs.put(("row-3", row))
-        jobs.put(None)
-        saved_sync, saved_watch, saved_seconds, saved_hold = (
-            sup.sync_one, sup.watch, sup.WATCH_SECONDS, sup.FLEET_MIN_HOLD_SECONDS
-        )
-        self.addCleanup(setattr, sup, "sync_one", saved_sync)
-        self.addCleanup(setattr, sup, "watch", saved_watch)
-        self.addCleanup(setattr, sup, "WATCH_SECONDS", saved_seconds)
-        self.addCleanup(setattr, sup, "FLEET_MIN_HOLD_SECONDS", saved_hold)
-
-        sup.sync_one = lambda sync_row, terminal=None: None
-        sup.watch = lambda watch_row, terminal=None, contended=True, should_yield=None, progress=None: hooks.update(
-            should_yield=should_yield
-        )
-        sup.WATCH_SECONDS = 2
-        sup.FLEET_MIN_HOLD_SECONDS = 0
-        waiting = types.SimpleNamespace(value=0)
-
-        sup.fleet_worker(0, "terminal64.exe", jobs, results, waiting)
-
-        self.assertFalse(hooks["should_yield"]())
-        waiting.value = 1
-        self.assertTrue(hooks["should_yield"]())
 
 
 class SlotResetTests(unittest.TestCase):
@@ -3581,22 +3631,24 @@ class SlotResetTests(unittest.TestCase):
         self.assertEqual(account.read_bytes(), b"authenticated before the run")
 
 
-class FolderFailoverTests(unittest.TestCase):
-    """A folder that cannot log in must not hold the account.
+class PermanentSlotTests(unittest.TestCase):
+    """A slot belongs to the account that first synced on it.
 
-    The live host lost an hour to this: one slot answered `IPC timeout`, the
-    account was marked `failed`, and the row sat out the cooldown while a dozen
-    healthy folders idled. A folder in that state needs one hand login; until it
-    gets one it must not be spent on a customer's account at all.
+    Rotation was the other half of the fleet's worst failure: a folder that
+    refused a login moved the account to the next slot, which failed the same
+    way and was retired for it, until three folders were burnt and the customer
+    still had no session. A slot is now that account's until its plan ends.
     """
 
-    def done(self, slot, error, user_id="u1"):
-        return {
-            "slot": slot,
-            "row": {"user_id": user_id, "status": "connecting"},
-            "error": error,
-            "quarantined": False,
-        }
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.dict(
+            os.environ,
+            {"MT5_SLOT_STATE": os.path.join(self.tmp.name, "slot-owners.json")},
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_a_terminal_failure_is_not_blamed_on_the_account(self):
         self.assertTrue(sup.is_folder_failure("(-10005, 'IPC timeout')"))
@@ -3608,61 +3660,63 @@ class FolderFailoverTests(unittest.TestCase):
         # Nor is a lapsed plan a terminal problem.
         self.assertFalse(sup.is_folder_failure("ingest rejected (402): upgrade_required"))
 
-    def test_the_account_moves_on_and_the_bad_folder_stays_out(self):
-        free, folder_bad, attempted = [0, 1, 2], {}, {}
-        terminals = [f"slot-{slot:02d}/terminal64.exe" for slot in range(3)]
+    def test_an_owned_slot_wins_over_a_lower_free_one(self):
+        slot, newly = sup.slot_for_account("u1", {2: "u1"}, [0, 1], {}, set(), {})
 
-        with contextlib.redirect_stdout(io.StringIO()):
-            slot = sup.retire_folder_after_failure(
-                self.done(0, "(-10005, 'IPC timeout')"),
-                free,
-                folder_bad,
-                attempted,
-                terminals,
-            )
+        self.assertEqual((slot, newly), (2, False))
 
-        self.assertEqual(slot, 1)
-        self.assertIn(0, folder_bad)
-        # Slot 1 is now busy with the account, so only slot 2 is still free.
-        self.assertEqual(free, [2])
-        self.assertEqual(attempted["u1"], {0, 1})
+    def test_a_new_account_takes_a_free_slot_once(self):
+        owners = {}
 
-    def test_a_rejected_password_does_not_move_the_account(self):
-        free, folder_bad, attempted = [1], {}, {}
+        slot, newly = sup.slot_for_account("u2", owners, [0, 1], {}, set(), {})
 
-        with contextlib.redirect_stdout(io.StringIO()):
-            slot = sup.retire_folder_after_failure(
-                self.done(0, f"{sup.WRONG_PASSWORD_MESSAGE} for account 1"),
-                free,
-                folder_bad,
-                attempted,
-            )
+        self.assertEqual((slot, newly), (0, True))
+        # Taking the slot is the caller's to record; the helper must not mutate.
+        self.assertEqual(owners, {})
+
+    def test_an_account_whose_folder_is_out_of_service_waits(self):
+        # Not moved to the free slot 1: that is exactly the walk this replaces.
+        slot, newly = sup.slot_for_account(
+            "u1", {0: "u1"}, [1], {}, set(), {0: 0.0}
+        )
 
         self.assertIsNone(slot)
-        self.assertEqual(folder_bad, {})
-        self.assertEqual(free, [1])
+        self.assertFalse(newly)
 
-    def test_one_round_cannot_walk_the_whole_fleet(self):
-        free, folder_bad, attempted = list(range(6)), set(), {}
-        handed = []
-        for slot in range(6):
-            handed.append(
-                sup.next_slot_for_retry("u1", free, folder_bad, attempted)
-            )
-
-        self.assertEqual(handed[: sup.SLOT_ATTEMPTS], [0, 1, 2])
-        self.assertTrue(all(slot is None for slot in handed[sup.SLOT_ATTEMPTS :]))
-
-    def test_a_host_with_no_healthy_folder_reports_the_failure(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            slot = sup.retire_folder_after_failure(
-                self.done(0, "(-10005, 'IPC timeout')"),
-                [],
-                {1: 0.0, 2: 0.0},
-                {},
-            )
+    def test_an_account_whose_slot_is_busy_is_not_given_another(self):
+        slot, _newly = sup.slot_for_account(
+            "u1", {0: "u1"}, [1], {0: "u1"}, set(), {}
+        )
 
         self.assertIsNone(slot)
+
+    def test_a_full_fleet_leaves_a_new_account_waiting(self):
+        slot, newly = sup.slot_for_account("u3", {0: "u1"}, [], {}, set(), {})
+
+        self.assertIsNone(slot)
+        self.assertFalse(newly)
+
+    def test_ownership_survives_a_restart(self):
+        sup.save_slot_owners({1: "u1", 0: "u2"})
+
+        self.assertEqual(sup.load_slot_owners(), {0: "u2", 1: "u1"})
+        # A host with fewer slots than last run drops what it cannot serve.
+        self.assertEqual(sup.load_slot_owners(["only-one"]), {0: "u2"})
+
+    def test_an_unreadable_file_owns_nothing(self):
+        Path(os.environ["MT5_SLOT_STATE"]).write_text("not json", encoding="utf-8")
+
+        self.assertEqual(sup.load_slot_owners(), {})
+
+    def test_only_an_ended_plan_releases_a_slot(self):
+        sup.save_slot_owners({0: "u1", 1: "u2"})
+        owners = sup.load_slot_owners()
+
+        self.assertEqual(sup.release_slot_owner(owners, "u1"), 0)
+        self.assertEqual(owners, {1: "u2"})
+        # Written down, so a restart does not give the folder back to them.
+        self.assertEqual(sup.load_slot_owners(), {1: "u2"})
+        self.assertIsNone(sup.release_slot_owner(owners, "nobody"))
 
 
 class HistoryTotalTests(unittest.TestCase):
