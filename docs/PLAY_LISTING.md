@@ -17,6 +17,16 @@ Journal every trade, find your edge, fix the leaks that cost you money.
 
 ## Full description (4000 max)
 
+Play rejected the production release on 1 Dec 2026 with **Accessibility API
+policy: Missing description in Play Listing** — the description has to state,
+on its own, that the app uses the Android `AccessibilityService` API and why.
+The `ACCESSIBILITY SERVICE (ANDROID)` section below is that disclosure: it names
+the API, the feature it serves, what the service can and cannot see, that it
+never collects or shares data, that it is opt-in and can be switched off, and
+that no other policy purpose applies. Keep it — and keep it near the top, not
+folded into another bullet. Reword it if the feature changes, but never drop it
+while `Mt5FreezeService` is declared in the Android manifest.
+
 ```text
 MTL Ledger is a trading journal for Forex and CFD traders who want to know whether they really have an edge — and where it comes from.
 
@@ -28,9 +38,13 @@ WHAT YOU SEE
 • P&L calendar — a month heatmap of profit and loss, so streaks, revenge days and dead weeks are visible at a glance.
 • Analytics — results by hour and session, so you can tell a real edge from a lucky run.
 • AI journal summary — your own notes and statistics are sent to an AI model, which writes back a summary of what your results show: where the numbers came from, what looks strong and what looks risky. It reads your journal and describes it; it does not rate you or suggest a trade. Optional, and you can ignore it.
-• Daily stop — set a loss limit and the journal refuses new entries once you reach it. On Android you can also let it cover MetaTrader 5 on your phone for the rest of the day; that optional part uses Android's Accessibility service only to notice when MetaTrader 5 is in front (it never reads screen content) and to draw the cover over it, is switched on in Android Settings, and can be turned off there at any time.
+• Daily stop — set a loss limit and the journal refuses new entries once you reach it. On Android the optional MT5 freezer can also cover MetaTrader 5 on your phone for the rest of the day (see Accessibility service above).
 • Journal — chart screenshots and voice notes kept with each trade.
 • Backtester — test entry and exit rules you wrote yourself against saved past sessions, with win rate, profit factor and drawdown for those rules. It is a simulation on stored history: nothing connects to a broker and no order is placed.
+
+ACCESSIBILITY SERVICE (ANDROID)
+
+The MT5 freezer, one optional part of the daily stop, uses Android's AccessibilityService API. To cover MetaTrader 5 once you reach your own daily loss limit, the service receives window-change events and compares the foreground app's package name with MetaTrader 5's. It never reads screen content, text or input; the comparison stays on your phone and nothing is collected or shared. It is off until you enable it: the app shows a disclosure, you tap Agree, and you switch "MT5 freezer" on in Android Settings, where you can switch it off at any time. The journal works normally without it. The API is not used for advertising, analytics, fraud prevention, personalisation or account management.
 
 Read at a glance between sessions: dark interface, gold accents, monospaced numbers, charts that fit a phone.
 
@@ -45,6 +59,30 @@ YOUR DATA
 Your trades are yours. You can delete your account and its data from Settings at any time. Data is encrypted in transit, never sold, and never used for advertising. Privacy policy: https://mtlledger.com/privacy
 
 MTL Ledger is a record-keeping and analysis tool for trades you place yourself. It does not place orders, does not connect to a broker to trade, and does not provide investment advice.
+```
+
+### After pasting the description
+
+The rejection is on the published version, so the listing text alone does not
+clear it:
+
+1. Store listing → Default → **Full description**: paste the block above, save.
+2. Confirm **App content → Accessibility services** matches it — same feature,
+same "no screen content, no data collected or shared, optional" claims (the
+field-by-field answers are in `docs/PLAY_LAUNCH_STATUS.md`). A listing that
+promises less than the declaration, or more, is the usual second rejection.
+3. Resubmit from **Policy status → Issue details** (or send the release for
+review again). Review is manual on accessibility declarations, so allow days;
+the previous version stays installable throughout.
+4. Re-check the character count after any edit — Play counts line breaks too:
+
+```bash
+cd docs && python - <<'EOF'
+import re
+t = open('PLAY_LISTING.md', encoding='utf-8').read()
+d = re.search(r'## Full description \(4000 max\)\n\n(?:.*?)\n```text\n(.*?)\n```', t, re.S).group(1)
+print(len(d), 'chars (max 4000)')
+EOF
 ```
 
 ## Graphics already rendered

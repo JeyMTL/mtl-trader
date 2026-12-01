@@ -20,6 +20,35 @@ machine on 4 Nov 2026. Pick this file up first; nothing else needs re-deriving.
 | Database | Migrated through `20261116` (signup trigger); `/api/health` reports every RPC ready and none missing |
 | Git | `main` pushed to `origin`, tree clean — production verified serving the pushed commit |
 
+## 1 Dec 2026 — production release rejected: accessibility not described in the listing
+
+Play's Policy status reads **Accessibility API policy: Missing description in
+Play Listing**, enforced 1 Dec 2026, with the previous version still serving
+users:
+
+> We were unable to approve your app because the app description on the play
+> store does not reflect the use of AccessibilityService API.
+
+This is the listing, not the declaration. **App content → Accessibility
+services** was already answered, but the long description only mentioned the
+service in one clause of the "Daily stop" bullet, which is not a description of
+the API's use.
+
+Fixed in `docs/PLAY_LISTING.md`: the description now carries a dedicated
+`ACCESSIBILITY SERVICE (ANDROID)` section near the top that names the
+`AccessibilityService` API, says the MT5 freezer is the only feature using it,
+that it compares the foreground package name and never reads screen content,
+that nothing is collected or shared, that it is opt-in (in-app disclosure →
+Agree → Android Settings) and can be switched off at any time, and that no
+other policy purpose applies. It also states plainly that the journal works
+without it — the same claims `_FreezerDisclosureDialog` makes in the app and
+`mt5_freeze_service.xml` declares (`canRetrieveWindowContent="false"`,
+`isAccessibilityTool="false"`).
+
+Still to do, in the Console: paste the new description, confirm the
+Accessibility services answers still match it, then resubmit from Policy status.
+No new bundle is needed for a listing change.
+
 ## 16 Nov 2026 — the freezer cannot fire until the web app is deployed
 
 The 1.0.8 phone build asks `/api/day-state` on every tick and production answers
