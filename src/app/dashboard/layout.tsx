@@ -20,6 +20,7 @@ import {
   FlaskConical,
   BookOpenCheck,
   Lock,
+  Users,
 } from 'lucide-react'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { cn } from '@/lib/utils'
@@ -61,6 +62,14 @@ const navigation = [
 
 /** Destinations the server withholds from Basic accounts (see `plan-guard`). */
 const PRO_ONLY_HREFS = ['/dashboard/backtest']
+
+/**
+ * Operations screens. Rendered only for `is_admin` accounts and enforced by the
+ * routes behind them, so hiding the link is presentation, not the gate.
+ */
+const adminNavigation = [
+  { name: 'Partners', href: '/dashboard/admin/partners', icon: Users },
+]
 
 /** Everything that does not fit in five bottom tabs lives in the sheet. */
 const moreNavigation = [
@@ -280,8 +289,9 @@ export default function DashboardLayout({
   ]
   const isVisible = (href: string) =>
     (proTools || !PRO_ONLY_HREFS.includes(href)) && !hiddenHrefs.includes(href)
-  const visibleNavigation = navigation.filter((item) => isVisible(item.href))
-  const visibleMoreNavigation = moreNavigation.filter((item) => isVisible(item.href))
+  const adminItems = user?.isAdmin ? adminNavigation : []
+  const visibleNavigation = [...navigation, ...adminItems].filter((item) => isVisible(item.href))
+  const visibleMoreNavigation = [...moreNavigation, ...adminItems].filter((item) => isVisible(item.href))
 
   // `maxTrades` is already the effective allowance, so zero means the period or
   // trial has ended. That covers a lapsed trial and a lapsed paid period without
@@ -321,6 +331,7 @@ export default function DashboardLayout({
     '/dashboard/payment': 'Payment',
     '/dashboard/playbook': 'Rules',
     '/dashboard/chart': MARKET_CHARTS_ENABLED ? 'Chart' : 'Market',
+    '/dashboard/admin/partners': 'Partners',
   }
   const subRouteTitle = pathname.startsWith('/dashboard/trades/') && pathname.endsWith('/edit')
     ? 'Edit trade'

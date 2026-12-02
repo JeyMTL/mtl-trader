@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server'
+import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { trialFields } from '@/lib/subscription'
 import { apiError, logEvent } from '@/lib/log'
 import { rateLimit, clientKey } from '@/lib/rate-limit'
 import { readJsonBody } from '@/lib/request'
+import { REFERRAL_COOKIE } from '@/lib/referral'
+import { attachReferral } from '@/lib/referral-server'
 
 
 export async function POST(req: Request) {
@@ -26,10 +29,12 @@ export async function POST(req: Request) {
       userId?: unknown
       email?: unknown
       fullName?: unknown
+      /** Mobile signups pass the sponsor code in the body; the web uses a cookie. */
+      ref?: unknown
     }>(req, { maxBytes: 8 * 1024 })
     if (!parsed.ok) return parsed.response
 
-    const { userId, email, fullName } = parsed.value
+    const { userId, email, fullName, ref } = parsed.value
     if (
       typeof userId !== 'string' ||
       userId.length < 1 ||
@@ -83,7 +88,38 @@ export async function POST(req: Request) {
     // that already started keeps the days it was given; only a row created in
     // the last few minutes is touched.
     const createdAt = Date.parse(authData.user.created_at)
-    if (Number.isFinite(createdAt) && Date.now() - createdAt < 15 * 60 * 1000) {
+    const isNewAccount = Number.isFinite(createdAt) && Date.now() - createdAt < 15 * 60 * 1000
+
+    // Attribution is best-effort: a sponsor's code turning out to be stale must
+    // never cost someone their account. The cookie is set by `src/proxy.ts` on
+    // the visit; the body covers the Flutter app, which signs up without one.
+    //
+    // Guarded by `isNewAccount` because this route is also the profile call for
+    // every Google sign-in: without it, a returning customer who happened to
+    // arrive through a sponsor's link would credit that sponsor for a renewal
+    // they were going to make anyway.
+    if (isNewAccount) {
+      try {
+        const cookieCode = (await cookies()).get(REFERRAL_COOKIE)?.value ?? null
+        const attribution = await attachReferral({
+          userId,
+          code: cookieCode ?? (typeof ref === 'string' ? ref : null),
+        })
+        // A direct signup with no code is the common case and is already covered
+        // by the profile log above; only an actual attempt is worth a line.
+        if (attribution.code) {
+          logEvent('info', 'auth.signup.referral', {
+            userId,
+            code: attribution.code,
+            result: attribution.reason,
+          })
+        }
+      } catch (referralError: unknown) {
+        logEvent('warn', 'auth.signup.referral', { userId, error: referralError })
+      }
+    }
+
+    if (isNewAccount) {
       const trial = trialFields()
       const { error: trialError } = await supabase
         .from('users')
