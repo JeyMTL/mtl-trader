@@ -3,6 +3,7 @@ import Link from 'next/link'
 export const metadata = {
   title: 'Support',
   description: 'Get help with MTL Ledger: billing, your data, imports, and the journal.',
+  alternates: { canonical: '/support' },
 }
 
 const EMAIL = 'support@mtlledger.com'

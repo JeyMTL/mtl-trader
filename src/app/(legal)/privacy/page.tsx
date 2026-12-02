@@ -4,6 +4,7 @@ import Link from 'next/link'
 export const metadata: Metadata = {
   title: 'Privacy Policy',
   description: 'What data MTL Ledger collects, why it is processed, who processes it, and how to access or delete it.',
+  alternates: { canonical: '/privacy' },
 }
 
 const UPDATED = '25 October 2026'

@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: 'Delete your account',
   description:
     'How to delete your MTL Ledger account and everything attached to it, from the app or by email.',
+  alternates: { canonical: '/delete-account' },
 }
 
 /**

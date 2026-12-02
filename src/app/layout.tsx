@@ -25,6 +25,10 @@ export const metadata: Metadata = {
   },
   description: "A journal for recording your own trades: analytics, a live market view and MT5 sync, in the browser and on Android, with 30+ languages in the app.",
   applicationName: 'MTL Ledger',
+  // Every page that is not the homepage must set `alternates.canonical` itself.
+  // This global value is why `/terms`, `/privacy`, `/refunds`, `/support` and
+  // `/delete-account` were each declaring themselves a duplicate of `/` — Google
+  // reads that as "do not index this copy" and leaves them out of the index.
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
