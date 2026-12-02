@@ -3,6 +3,7 @@ import { getAdminClient, requireAdmin } from '@/lib/server-auth'
 import { apiError, apiWarn, logEvent } from '@/lib/log'
 import { readJsonBody } from '@/lib/request'
 import { normalizeReferralCode, referralPath } from '@/lib/referral'
+import { linkCandidate } from '@/lib/affiliate-link'
 
 /**
  * The sponsor list, and creating a sponsor.
@@ -73,33 +74,44 @@ export async function POST(req: Request) {
       return apiWarn('admin.affiliates.create', 'That contact email does not look right.', 400)
     }
 
-    // Optional: the sponsor's own app account. It is what the /partners page
-    // uses to know whose numbers to show, and what stops a sponsor signing up
-    // through their own link. They can be created first and linked later.
+    // The sponsor's own app account. It is what the /partners page uses to know
+    // whose numbers to show, and what stops a sponsor signing up through their
+    // own link. Left blank, the contact email is tried instead so the common
+    // case — the sponsor's address is also their login — links itself; a contact
+    // address with no account behind it is not an error, only a sponsor who has
+    // yet to sign up.
     const admin = getAdminClient()
     let sponsorUserId: string | null = null
-    const userEmail = textOrNull(parsed.value.userEmail)
-    if (userEmail) {
-      if (!userEmail.includes('@')) {
-        return apiWarn('admin.affiliates.create', 'That sponsor email does not look right.', 400)
-      }
+    let linkedEmail: string | null = null
+    const candidate = linkCandidate(parsed.value.userEmail, contactEmail)
+    const looksLikeEmail = (value: string) => value.includes('@')
+    if (candidate && !looksLikeEmail(candidate.email) && candidate.explicit) {
+      return apiWarn('admin.affiliates.create', 'That sponsor email does not look right.', 400)
+    }
+    if (candidate && looksLikeEmail(candidate.email)) {
       const { data: owner, error: ownerError } = await admin
         .from('users')
-        .select('id')
-        .ilike('email', userEmail)
+        .select('id,email')
+        .ilike('email', candidate.email)
         .limit(1)
         .maybeSingle()
       if (ownerError) {
         return apiError('admin.affiliates.create', ownerError, 500, 'Could not look up that account.')
       }
       if (!owner?.id) {
-        return apiWarn(
-          'admin.affiliates.create',
-          'No account uses that email. Have them create an account, then link it.',
-          400
-        )
+        // A typed login that matches nothing is a typo worth stopping for; an
+        // inferred one just means this sponsor has not signed up yet.
+        if (candidate.explicit) {
+          return apiWarn(
+            'admin.affiliates.create',
+            'No account uses that email. Have them create an account, then link it.',
+            400
+          )
+        }
+      } else {
+        sponsorUserId = String(owner.id)
+        linkedEmail = typeof owner.email === 'string' && owner.email ? owner.email : candidate.email
       }
-      sponsorUserId = String(owner.id)
     }
 
     const commissionPct = numberOrNull(parsed.value.commissionPct) ?? 25
@@ -148,7 +160,12 @@ export async function POST(req: Request) {
       commissionMonths,
     })
 
-    return NextResponse.json({ affiliate: { ...data, path: referralPath(code) } }, { status: 201 })
+    // The screen tells the operator whether a login got linked, so a sponsor
+    // whose /partners page would be empty says so at the moment it is created.
+    return NextResponse.json(
+      { affiliate: { ...data, path: referralPath(code) }, linkedAccount: linkedEmail },
+      { status: 201 }
+    )
   } catch (error: unknown) {
     return apiError('admin.affiliates.create', error, 500, 'Could not create the sponsor.')
   }

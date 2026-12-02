@@ -258,9 +258,15 @@ export default function PartnersPage() {
 
       {showForm && (
         <NewSponsorForm
-          onCreated={async (code) => {
+          onCreated={async (code, linkedAccount) => {
             setShowForm(false)
-            setNotice(`Sponsor ${code} created. Their link is ready to share.`)
+            // A sponsor with no login has an empty /partners page, which looks
+            // like a broken feature rather than an account that was never made.
+            setNotice(
+              linkedAccount
+                ? `Sponsor ${code} created and linked to ${linkedAccount}. Their link is ready to share.`
+                : `Sponsor ${code} created, but no login is linked — they cannot open /partners until you link an account from their row.`
+            )
             await load()
           }}
           onError={setError}
@@ -706,7 +712,7 @@ function NewSponsorForm({
   onCreated,
   onError,
 }: {
-  onCreated: (code: string) => void | Promise<void>
+  onCreated: (code: string, linkedAccount: string | null) => void | Promise<void>
   onError: (message: string) => void
 }) {
   const [displayName, setDisplayName] = useState('')
@@ -745,7 +751,7 @@ function NewSponsorForm({
       setCode('')
       setContactEmail('')
       setOwnerEmail('')
-      await onCreated(body.affiliate.code)
+      await onCreated(body.affiliate.code, body.linkedAccount ?? null)
     } finally {
       setSaving(false)
     }
@@ -786,7 +792,7 @@ function NewSponsorForm({
         />
       </label>
       <label className="text-sm">
-        <span className="mb-1 block text-gray-400">Sponsor&apos;s login (optional)</span>
+        <span className="mb-1 block text-gray-400">Sponsor&apos;s login</span>
         <input
           type="email"
           value={ownerEmail}
@@ -794,6 +800,9 @@ function NewSponsorForm({
           placeholder="Their app account — lets them open /partners"
           className={inputClass}
         />
+        <span className="mt-1 block text-xs text-gray-500">
+          Blank links the contact email&apos;s account when it exists. Fill this if their login is a different address.
+        </span>
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="text-sm">
