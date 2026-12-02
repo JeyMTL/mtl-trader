@@ -3,6 +3,8 @@ import {
   aiReviewQuota,
   canUseFeature,
   trialDailyLimit,
+  trialStartedAt,
+  trialTotalLimit,
   type AccountState,
   type FeatureAccess,
   type PlanFeature,
@@ -36,6 +38,12 @@ export interface FeatureGuard extends FeatureAccess {
    * counts today's uses itself; this only says the limit.
    */
   dailyQuota: number | null
+  /**
+   * Whole-trial allowance for this feature, or null. The daily figure paces work
+   * within a trial; this is the budget the trial must not exceed, however long
+   * the trial runs.
+   */
+  trialTotal: number | null
 }
 
 const MESSAGES: Record<string, string> = {
@@ -73,6 +81,7 @@ export async function checkFeature(
       account: null,
       quota: 0,
       dailyQuota: null,
+      trialTotal: null,
     }
   }
 
@@ -86,6 +95,7 @@ export async function checkFeature(
     account,
     quota: feature === 'ai_review' ? aiReviewQuota(account, now) : 0,
     dailyQuota: trialDailyLimit(feature, account, now),
+    trialTotal: trialTotalLimit(feature, account, now),
   }
 }
 
@@ -127,6 +137,32 @@ export async function aiReviewsToday(userId: string, now: Date = new Date()): Pr
  * trial's one-a-day limit reads. A run that the engine rejected writes no row and
  * so does not spend the day's allowance.
  */
+/**
+ * Backtest runs made since the running trial began.
+ *
+ * The trial's whole-trial cap reads this rather than a calendar month: a trial
+ * that starts on the 28th would otherwise get a second budget when the month
+ * rolled over. `trialStartedAt` is derived from `trial_ends_at`, which both the
+ * signup route and the Postgres trigger write as `now() + TRIAL_DAYS`.
+ */
+export async function backtestsDuringTrial(
+  userId: string,
+  account: AccountState,
+  now: Date = new Date()
+): Promise<number> {
+  const startedAt = trialStartedAt(account, now)
+  if (!startedAt) return 0
+
+  const { count, error } = await getAdminClient()
+    .from('backtests')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .gte('created_at', startedAt)
+
+  if (error) throw new Error(`Could not count this trial's backtests: ${error.message}`)
+  return count ?? 0
+}
+
 export async function backtestsToday(userId: string, now: Date = new Date()): Promise<number> {
   const { count, error } = await getAdminClient()
     .from('backtests')

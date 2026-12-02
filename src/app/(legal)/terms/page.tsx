@@ -1,9 +1,13 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { TRIAL_DAYS } from '@/lib/trial'
 
 export const metadata: Metadata = {
   title: 'Terms of Service',
   description: 'The terms that govern your use of MTL Ledger, including subscriptions, acceptable use and liability.',
+  // Without this the root layout's canonical wins and this page declares itself
+  // a duplicate of the homepage, which keeps it out of the index.
+  alternates: { canonical: '/terms' },
 }
 
 const UPDATED = '5 November 2026'
@@ -56,7 +60,7 @@ export default function TermsPage() {
 
       <h2>4. Subscriptions, trials and billing</h2>
       <ul>
-        <li>New accounts receive a 3-day free trial. No payment is taken during the trial.</li>
+        <li>New accounts receive a {TRIAL_DAYS}-day free trial. No payment is taken during the trial.</li>
         <li>Paid plans are billed monthly or annually in advance, at the prices shown in the app or on the{' '}
           <Link href="/pricing">pricing page</Link>.</li>
         <li>On the website, payment is taken by card through Paddle, our merchant of record.

@@ -1,8 +1,9 @@
 import { SubscriptionPlan } from '@/types'
+import { TRIAL_DAYS, TRIAL_TOTAL_LIMITS } from '@/lib/trial'
 
 /** One-line positioning for the marketing pricing cards. */
 export const PLAN_TAGLINES: Record<string, string> = {
-  free: 'Try the Pro tools for 3 days, then keep 30 trades a month.',
+  free: `Try the Pro tools for ${TRIAL_DAYS} days, then keep 30 trades a month.`,
   basic: 'The full journal, the analytics and the daily-stop guard.',
   pro: 'Add AI reviews, the backtester and priority support.',
 }
@@ -45,7 +46,9 @@ export const PLANS: SubscriptionPlan[] = [
     // back to, so it cannot be a read-only tombstone.
     max_trades: 30,
     features: [
-      '3-day trial: every Pro tool, unlimited trades, 1 AI review and 1 backtest a day',
+      // The metered tools are a fixed budget for the whole trial, not a daily
+      // rate, so the trial length can change without changing the cost.
+      `${TRIAL_DAYS}-day trial: every Pro tool, unlimited trades, ${TRIAL_TOTAL_LIMITS.ai_review} AI reviews and ${TRIAL_TOTAL_LIMITS.backtest} backtests in total`,
       '30 trades a month after the trial',
       'Prop-firm simulator: daily loss, drawdown, target and consistency rules',
       'Journal with photos, voice notes, tags, setups and mistakes',

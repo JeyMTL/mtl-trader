@@ -1,4 +1,5 @@
 import { PLANS } from '@/lib/plans'
+import { TRIAL_DAYS, TRIAL_TOTAL_LIMITS } from '@/lib/trial'
 import type { BillingInterval } from '@/types'
 
 /**
@@ -16,10 +17,14 @@ import type { BillingInterval } from '@/types'
  */
 
 export const UNLIMITED = -1
-export const TRIAL_DAYS = 3
-/** One wording for the trial across the hero, pricing cards and checkout CTAs. */
-export const TRIAL_CTA = `Start ${TRIAL_DAYS}-day free trial`
-export const TRIAL_TRUST_LINE = `${TRIAL_DAYS}-day free trial · No credit card required · Web + Android`
+
+/**
+ * The trial's length and its allowance live in `@/lib/trial`, and are re-exported
+ * here because this module is where every caller historically imported them.
+ * They are two independent numbers: see that file for why the budget must not be
+ * derived from the days.
+ */
+export { TRIAL_DAYS, TRIAL_CTA, TRIAL_TRUST_LINE, TRIAL_TOTAL_LIMITS } from '@/lib/trial'
 /** Length of one paid billing period, in days. Renewals stack onto unexpired time. */
 export const PERIOD_DAYS = 30
 const MS_PER_DAY = 24 * 60 * 60 * 1000
@@ -424,11 +429,11 @@ export function canUseFeature(
  * How many times a running trial may use a Pro tool in one UTC day.
  *
  * A trial used to hand over the whole Pro allowance — forty AI reviews and an
- * unlimited backtester — so three days of trial were worth more than a paid
- * month, and a new account never had a reason to look at the price. These are
- * the two tools that cost money per call, so the trial now samples them: one a
- * day for each of the three trial days. Everything else the trial opens (replay,
- * the hard lock, the fast candles, push) is unchanged.
+ * unlimited backtester — so a trial was worth more than a paid month, and a new
+ * account never had a reason to look at the price. These are the two tools that
+ * cost money per call, so the trial samples them: one a day here, and a fixed
+ * total for the whole trial in `TRIAL_TOTAL_LIMITS`. The daily figure only paces
+ * the budget — with a 14-day trial it no longer decides it.
  */
 export const TRIAL_DAILY_LIMITS: Partial<Record<PlanFeature, number>> = {
   ai_review: 1,
@@ -449,12 +454,38 @@ export function trialDailyLimit(
 }
 
 /**
+ * The whole-trial allowance a running trial puts on [feature], or null.
+ *
+ * This is the cap that matters for cost: the daily limit above says how often,
+ * this says how many in total. A trial of any length gets the same budget.
+ */
+export function trialTotalLimit(
+  feature: PlanFeature,
+  account: AccountState,
+  now: Date = new Date()
+): number | null {
+  if (!isTrialActive(account, now)) return null
+  return TRIAL_TOTAL_LIMITS[feature] ?? null
+}
+
+/**
+ * When the running trial began, or null. Derived from its end, which both the
+ * signup route and the Postgres trigger write as `now() + TRIAL_DAYS`.
+ */
+export function trialStartedAt(account: AccountState, now: Date = new Date()): string | null {
+  if (!isTrialActive(account, now)) return null
+  const end = new Date(account.trial_ends_at as string).getTime()
+  return new Date(end - TRIAL_DAYS * MS_PER_DAY).toISOString()
+}
+
+/**
  * Monthly AI review allowance.
  *
  * The AI review is sold with Pro, so Basic has no allowance and forty a month is
- * what Pro buys. A trial gets one a day (`TRIAL_DAILY_LIMITS`), which over its
- * `TRIAL_DAYS` is the total below — the route enforces the daily part, this
- * number is what the UI and the monthly count compare against.
+ * what Pro buys. A trial gets a fixed budget for its whole length
+ * (`TRIAL_TOTAL_LIMITS`) — paced to one a day by `TRIAL_DAILY_LIMITS`, but not
+ * multiplied by the number of days, so lengthening the trial costs no more. This
+ * number is what the UI and the stored count compare against.
  * `PRO_ONLY` is what actually refuses the route; this table is only how much of
  * an allowed feature is left.
  */
@@ -463,7 +494,7 @@ export const AI_REVIEW_QUOTA: Record<string, number> = { free: 0, basic: 0, pro:
 /** How many AI reviews the account may generate this month. */
 export function aiReviewQuota(account: AccountState, now: Date = new Date()): number {
   if (isTrialActive(account, now)) {
-    return TRIAL_DAYS * (TRIAL_DAILY_LIMITS.ai_review ?? 0)
+    return TRIAL_TOTAL_LIMITS.ai_review ?? 0
   }
   if (!isSubscriptionActive(account, now)) return 0
   return AI_REVIEW_QUOTA[account.subscription_tier ?? 'free'] ?? 0

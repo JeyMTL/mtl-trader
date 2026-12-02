@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   AI_REVIEW_QUOTA,
-  TRIAL_DAILY_LIMITS,
   TRIAL_DAYS,
+  TRIAL_TOTAL_LIMITS,
   aiReviewQuota,
   canUseFeature,
   hasProTools,
   isProTimeframe,
   trialDailyLimit,
+  trialStartedAt,
+  trialTotalLimit,
   type AccountState,
 } from '@/lib/subscription'
 
@@ -123,10 +125,44 @@ describe('trialDailyLimit', () => {
   })
 })
 
+describe('trialTotalLimit and trialStartedAt', () => {
+  it('caps the metered tools for the whole trial', () => {
+    expect(trialTotalLimit('ai_review', TRIAL)).toBe(3)
+    expect(trialTotalLimit('backtest', TRIAL)).toBe(3)
+  })
+
+  it('has no total cap on anything else, or outside a trial', () => {
+    expect(trialTotalLimit('replay', TRIAL)).toBeNull()
+    expect(trialTotalLimit('ai_review', paid('pro'))).toBeNull()
+    expect(trialTotalLimit('backtest', LAPSED_TRIAL)).toBeNull()
+  })
+
+  it('derives when the trial began from when it ends', () => {
+    const started = trialStartedAt(TRIAL)
+    if (!started) throw new Error('expected a started trial')
+    const spansDays =
+      (new Date(TRIAL.trial_ends_at as string).getTime() - new Date(started).getTime()) / 86_400_000
+    expect(spansDays).toBe(TRIAL_DAYS)
+    expect(trialStartedAt(paid('pro'))).toBeNull()
+  })
+})
+
 describe('aiReviewQuota', () => {
-  it('gives the trial one a day for each of its days', () => {
-    expect(aiReviewQuota(TRIAL)).toBe(TRIAL_DAYS * (TRIAL_DAILY_LIMITS.ai_review ?? 0))
+  it('gives the trial a fixed budget rather than one per day of its length', () => {
+    expect(aiReviewQuota(TRIAL)).toBe(TRIAL_TOTAL_LIMITS.ai_review)
     expect(aiReviewQuota(TRIAL)).toBe(3)
+  })
+
+  // The whole point of the split: lengthening the trial must not cost more
+  // provider calls, so the budget cannot be a function of TRIAL_DAYS.
+  it('does not grow when the trial gets longer', () => {
+    const longer: AccountState = {
+      ...TRIAL,
+      trial_ends_at: new Date(Date.now() + 90 * 86_400_000).toISOString(),
+    }
+    expect(aiReviewQuota(longer)).toBe(aiReviewQuota(TRIAL))
+    expect(trialTotalLimit('ai_review', longer)).toBe(TRIAL_TOTAL_LIMITS.ai_review)
+    expect(trialTotalLimit('backtest', longer)).toBe(TRIAL_TOTAL_LIMITS.backtest)
   })
 
   it('gives Basic none and Pro forty, because the AI review is sold with Pro', () => {

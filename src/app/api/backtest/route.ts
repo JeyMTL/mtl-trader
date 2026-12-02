@@ -4,7 +4,12 @@ import { rateLimit } from '@/lib/rate-limit'
 import { apiError, apiWarn, logEvent } from '@/lib/log'
 import { readJsonBody } from '@/lib/request'
 import { runBacktest } from '@/lib/backtest'
-import { backtestsToday, checkFeature, secondsUntilUtcDayEnd } from '@/lib/plan-guard'
+import {
+  backtestsDuringTrial,
+  backtestsToday,
+  checkFeature,
+  secondsUntilUtcDayEnd,
+} from '@/lib/plan-guard'
 
 /**
  * Backtest runs.
@@ -80,6 +85,22 @@ export async function POST(req: Request) {
             status: 429,
             headers: { 'Retry-After': String(secondsUntilUtcDayEnd()) },
           }
+        )
+      }
+    }
+
+    // The daily cap paces the trial; this is the budget for its whole length.
+    // It is a fixed number of runs, not a day count, so a longer trial does not
+    // mean more compute — and the run is refused before the CSV is parsed.
+    if (typeof gate.trialTotal === 'number' && gate.account) {
+      const total = await backtestsDuringTrial(user.id, gate.account)
+      if (total >= gate.trialTotal) {
+        return NextResponse.json(
+          {
+            error: `The free trial includes ${gate.trialTotal} backtest${gate.trialTotal === 1 ? '' : 's'} in total. Upgrade to Pro for the open backtester.`,
+            code: 'upgrade_required',
+          },
+          { status: 402 }
         )
       }
     }

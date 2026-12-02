@@ -1,9 +1,11 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { TRIAL_DAYS } from '@/lib/trial'
 
 export const metadata: Metadata = {
   title: 'Refund Policy',
   description: 'How trials, cancellation, billing errors and refunds work for MTL Ledger subscriptions.',
+  alternates: { canonical: '/refunds' },
 }
 
 const UPDATED = '5 November 2026'
@@ -23,7 +25,7 @@ export default function RefundPolicyPage() {
 
       <h2>1. Try before you pay</h2>
       <p>
-        Every new account starts with a 3-day free trial and no payment details are required. Use the trial to
+        Every new account starts with a {TRIAL_DAYS}-day free trial and no payment details are required. Use the trial to
         confirm the journal fits how you trade — that is the intended way to evaluate the product.
       </p>
 

@@ -225,8 +225,9 @@ export async function POST(req: Request) {
     }
 
     // The trial samples the tool rather than handing over the Pro allowance:
-    // one review a day, checked before the monthly count so a trial never sees
-    // the (larger) monthly number it will not reach.
+    // a fixed budget for the whole trial, paced to one review a day, checked
+    // before the monthly count so a trial never sees the (larger) monthly number
+    // it will not reach.
     if (typeof gate.dailyQuota === 'number') {
       const today = await aiReviewsToday(user.id)
       if (today >= gate.dailyQuota) {
@@ -244,9 +245,14 @@ export async function POST(req: Request) {
     // real generations only: one insert per model call, no separate meter.
     const used = await aiReviewsThisMonth(user.id)
     if (gate.quota <= 0 || used >= gate.quota) {
+      // A trial's budget is not monthly and does not reset on the 1st, so saying
+      // "this month's" there would be a lie about when it comes back.
+      const onTrial = typeof gate.trialTotal === 'number'
       return NextResponse.json(
         {
-          error: `You have used this month's ${gate.quota} AI review${gate.quota === 1 ? '' : 's'}. The allowance resets on the 1st.`,
+          error: onTrial
+            ? `You have used all ${gate.quota} AI review${gate.quota === 1 ? '' : 's'} included in the free trial. Pro includes 40 a month.`
+            : `You have used this month's ${gate.quota} AI review${gate.quota === 1 ? '' : 's'}. The allowance resets on the 1st.`,
           code: 'quota_exceeded',
         },
         { status: 402 }
