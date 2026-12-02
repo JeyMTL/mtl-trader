@@ -396,6 +396,9 @@ export default function HomePage() {
                 <li><a href="#features" className="hover:text-white">Features</a></li>
                 <li><a href="#workflows" className="hover:text-white">Workflows</a></li>
                 <li><Link href="/pricing" className="hover:text-white">Pricing</Link></li>
+                <li><Link href="/mt5-trading-journal" className="hover:text-white">MT5 trading journal</Link></li>
+                <li><Link href="/prop-firm-challenge-tracker" className="hover:text-white">Prop firm tracker</Link></li>
+                <li><Link href="/trading-journal-android" className="hover:text-white">Android journal</Link></li>
                 <li><a href="https://play.google.com/store/apps/details?id=com.mtltrader.app" className="hover:text-white" target="_blank" rel="noreferrer">Android app</a></li>
               </ul>
             </div>
