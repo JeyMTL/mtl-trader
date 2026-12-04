@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/config.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../core/locale.dart';
+import '../core/referral.dart';
 import '../ui/brand.dart';
 import '../ui/language_picker.dart';
 import '../ui/password_reset_sheet.dart';
@@ -35,6 +36,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _referral = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
   bool _signUp = false;
@@ -44,9 +46,21 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _notice;
 
   @override
+  void initState() {
+    super.initState();
+    // A code entered before a tab switch (or before the app was killed) comes
+    // back filled in, so nobody has to find the video again.
+    ReferralCode.pending().then((code) {
+      if (!mounted || code == null || _referral.text.isNotEmpty) return;
+      setState(() => _referral.text = code);
+    });
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _referral.dispose();
     super.dispose();
   }
 
@@ -174,10 +188,22 @@ class _LoginScreenState extends State<LoginScreen> {
       // handler.
       final auth = Supabase.instance.client.auth;
       if (_signUp) {
+        // The code travels in `data`, which Supabase copies into
+        // `raw_user_meta_data`; `handle_new_user` reads it as `ref` and writes
+        // the attribution. Sent only for a real code — an empty or malformed
+        // one is simply left out, so a typo cannot fail the sign-up.
+        final referralCode = ReferralCode.normalize(_referral.text);
         final response = await auth.signUp(
           email: _email.text.trim(),
           password: _password.text,
+          data: {
+            if (referralCode != null) 'ref': referralCode,
+            'platform': 'app',
+          },
         );
+        // Attribution happens on the auth insert, so the code has done its job
+        // whether or not a session came back.
+        await ReferralCode.remember(null);
         if (!mounted) return;
         if (response.session == null) {
           setState(() {
@@ -349,6 +375,38 @@ class _LoginScreenState extends State<LoginScreen> {
                                   },
                                   onFieldSubmitted: (_) => _submit(),
                                 ),
+                                // Sign-up only: an existing account is already
+                                // attributed, and this route cannot change it.
+                                if (_signUp) ...[
+                                  const SizedBox(height: 10),
+                                  TextFormField(
+                                    controller: _referral,
+                                    textInputAction: TextInputAction.done,
+                                    autocorrect: false,
+                                    enableSuggestions: false,
+                                    decoration: InputDecoration(
+                                      labelText: l10n.referralCodeLabel,
+                                      hintText: l10n.referralCodeHint,
+                                      prefixIcon: Icon(
+                                        Icons.card_giftcard,
+                                        size: 18,
+                                        color: AppColors.faint,
+                                      ),
+                                    ),
+                                    // Empty is fine; a non-empty value that is
+                                    // not a code would otherwise be dropped
+                                    // silently and look like the sponsor
+                                    // short-changed them.
+                                    validator: (value) {
+                                      final text = (value ?? '').trim();
+                                      if (text.isEmpty) return null;
+                                      return ReferralCode.normalize(text) == null
+                                          ? l10n.referralCodeInvalid
+                                          : null;
+                                    },
+                                    onFieldSubmitted: (_) => _submit(),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
