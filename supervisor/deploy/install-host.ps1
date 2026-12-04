@@ -15,7 +15,9 @@
 #   -DeepHistoryDays 3650    re-arm every live connection, same window
 #   -RotateSecrets           ask again for the supervisor token and the
 #                            credential key, even when .env already has them
-#   -RotateServiceKey        also ask again for SUPABASE_SERVICE_ROLE_KEY
+#   -RotateServiceKey        kept for older runbooks; the service key is now
+#                            dropped on every run, because this host no longer
+#                            uses it (S-6).
 #   -SkipRebuild             install and stop before anything is deleted
 #   -DryRun                  print the plan and the settings, change nothing
 #
@@ -104,7 +106,11 @@ if ($values['APP_URL'] -match '^(https?://)?(localhost|127\.|0\.0\.0\.0|\[::1\])
 if ($RotateSecrets) {
     foreach ($key in 'SYNC_CREDENTIAL_KEY', 'SYNC_SUPERVISOR_TOKEN') { $values.Remove($key) }
 }
-if ($RotateServiceKey) { $values.Remove('SUPABASE_SERVICE_ROLE_KEY') }
+# The service-role key is not used on this host any more (S-6): the supervisor
+# reaches the database only through /api/supervisor/*. A line left behind by an
+# older install is therefore dropped on every run, not only when a switch asks
+# for it — a stale secret is exactly what this change exists to remove.
+$values.Remove('SUPABASE_SERVICE_ROLE_KEY')
 $missing = @($secretKeys | Where-Object { -not $values[$_] })
 if ($missing.Count -and -not $DryRun) {
     Say 'Secrets missing from .env. Input is hidden: nothing is echoed.'
