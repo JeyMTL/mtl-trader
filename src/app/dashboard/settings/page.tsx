@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, type ChangeEvent } from 'react'
 import { User, CreditCard, Bell, Shield, Save, Wallet, Trash2, Palette, Loader2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { authedFetch } from '@/lib/api'
 import { formatCurrency } from '@/lib/utils'
 import { useTheme, THEMES } from '@/lib/theme'
 import { useToast } from '@/components/toast'
@@ -136,19 +137,44 @@ export default function SettingsPage() {
   const handleSaveProfile = async () => {
     if (!userId) return
     setSavingProfile(true)
+
+    // `users.timezone` is server-owned since `20261211`: the zone decides when
+    // the trading day ends, so `POST /api/rules` is the only writer and the only
+    // place that can refuse the move while a day is stopped. Postgres refuses an
+    // update that names a column the client may not write, so the time zone has
+    // to leave this statement — otherwise saving a name would fail too.
     const { error } = await supabase
       .from('users')
       .update({
         full_name: profile.full_name,
-        timezone: profile.timezone,
         currency: profile.currency,
       })
       .eq('id', userId)
-    setSavingProfile(false)
+
     if (error) {
+      setSavingProfile(false)
       toast(publicErrorMessage(error, 'Could not save your profile. Please try again.'), { tone: 'error' })
       return
     }
+
+    const zoneResponse = await authedFetch('/api/rules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timezone: profile.timezone }),
+    }).catch(() => null)
+
+    setSavingProfile(false)
+
+    if (!zoneResponse) {
+      toast('Could not save your time zone. Check your connection and try again.', { tone: 'error' })
+      return
+    }
+    if (!zoneResponse.ok) {
+      const payload = (await zoneResponse.json().catch(() => null)) as { error?: string } | null
+      toast(payload?.error ?? 'Could not save your time zone. Please try again.', { tone: 'error' })
+      return
+    }
+
     setSaved('profile')
     setTimeout(() => setSaved(null), 2000)
   }
