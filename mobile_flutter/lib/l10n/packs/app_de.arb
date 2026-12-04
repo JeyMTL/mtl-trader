@@ -885,5 +885,8 @@
   "syncErrorServer": "Dieser Servername wurde nicht erkannt. Kopiere den Servernamen genau so, wie er in der Willkommens-E-Mail deines Brokers oder im MT5-Anmeldefenster steht – Groß-/Kleinschreibung und Sonderzeichen beachten.",
   "syncErrorPlanEnded": "Die Synchronisierung wurde gestoppt, da dein Abo abgelaufen ist. Erneuere es, um wieder zu synchronisieren – dein Journal behält alle bereits importierten Daten.",
   "syncErrorHost": "Wir konnten uns auf unserem Sync-Server nicht bei diesem Konto anmelden. Deine Daten sind höchstwahrscheinlich korrekt – das Problem liegt bei uns. Es wird automatisch erneut versucht; falls das Problem bestehen bleibt, wende dich an den Support.",
-  "syncErrorUnknown": "Dieses Konto konnte nicht verbunden werden. Überprüfe, ob Kontonummer, Server und Investor-Passwort mit den Angaben deines Brokers übereinstimmen, und wende dich an den Support, falls es weiterhin fehlschlägt."
+  "syncErrorUnknown": "Dieses Konto konnte nicht verbunden werden. Überprüfe, ob Kontonummer, Server und Investor-Passwort mit den Angaben deines Brokers übereinstimmen, und wende dich an den Support, falls es weiterhin fehlschlägt.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

@@ -885,5 +885,8 @@
   "syncErrorServer": "Seda serveri nime ei tuntud ära. Kopeerige server täpselt nii, nagu see on maakleri tervituskirjas või MT5 sisselogimisaknas — suurtähed ja kirjavahemärgid loevad.",
   "syncErrorPlanEnded": "Sünkroonimine peatus, sest pakett on lõppenud. Uuendage seda, et sünkroonimine jätkuks — päevik säilitab kõik juba imporditud andmed.",
   "syncErrorHost": "Me ei saanud sellele kontole meie sünkroonimisserveris sisse logida. Teie andmed on tõenäoliselt korras — viga on meie poolel. Katset korratakse automaatselt; kui see püsib, võtke ühendust toega.",
-  "syncErrorUnknown": "Seda kontot ei õnnestunud ühendada. Kontrollige, kas kontonumber, server ja investori parool vastavad maakleri antud andmetele, ja kui see ikka ei õnnestu, võtke ühendust toega."
+  "syncErrorUnknown": "Seda kontot ei õnnestunud ühendada. Kontrollige, kas kontonumber, server ja investori parool vastavad maakleri antud andmetele, ja kui see ikka ei õnnestu, võtke ühendust toega.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

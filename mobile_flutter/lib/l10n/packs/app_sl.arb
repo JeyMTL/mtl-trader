@@ -885,5 +885,8 @@
   "syncErrorServer": "To ime strežnika ni bilo prepoznano. Kopirajte strežnik točno tako, kot je v pozdravnem e-sporočilu brokerja ali v prijavnem oknu MT5 — velike črke in ločila štejejo.",
   "syncErrorPlanEnded": "Sinhronizacija se je ustavila, ker se je načrt končal. Obnovite ga, da se sinhronizacija nadaljuje — dnevnik obdrži vse, kar je bilo že uvoženo.",
   "syncErrorHost": "Na našem sinhronizacijskem strežniku se ni bilo mogoče prijaviti v ta račun. Vaši podatki so najverjetneje v redu — težava je na naši strani. Poskus se samodejno ponovi; če se ne izboljša, se obrnite na podporo.",
-  "syncErrorUnknown": "Tega računa ni bilo mogoče povezati. Preverite, ali se številka računa, strežnik in geslo za vlagatelja ujemajo s podatki brokerja, in se obrnite na podporo, če se napaka ponavlja."
+  "syncErrorUnknown": "Tega računa ni bilo mogoče povezati. Preverite, ali se številka računa, strežnik in geslo za vlagatelja ujemajo s podatki brokerja, in se obrnite na podporo, če se napaka ponavlja.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

@@ -885,5 +885,8 @@
   "syncErrorServer": "Det servernavnet ble ikke gjenkjent. Kopier serveren nøyaktig slik den står i velkomst-e-posten fra megleren eller i innloggingsvinduet i MT5 — store og små bokstaver og tegnsetting teller.",
   "syncErrorPlanEnded": "Synkroniseringen stoppet fordi abonnementet er utløpt. Forny det for å synkronisere igjen — journalen beholder alt som allerede er importert.",
   "syncErrorHost": "Vi fikk ikke logget inn på denne kontoen på synkroniseringsserveren vår. Opplysningene dine er sannsynligvis riktige — feilen er på vår side. Forsøket gjentas automatisk; hvis det vedvarer, kontakt support.",
-  "syncErrorUnknown": "Denne kontoen kunne ikke kobles til. Kontroller at kontonummer, server og investorpassord stemmer med det megleren oppga, og kontakt support hvis det fortsatt feiler."
+  "syncErrorUnknown": "Denne kontoen kunne ikke kobles til. Kontroller at kontonummer, server og investorpassord stemmer med det megleren oppga, og kontakt support hvis det fortsatt feiler.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

@@ -131,6 +131,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get passwordTooShort => 'Use at least 6 characters.';
 
   @override
+  String get referralCodeLabel => 'Partner code (optional)';
+
+  @override
+  String get referralCodeHint => 'The code from whoever invited you';
+
+  @override
+  String get referralCodeInvalid =>
+      'Codes are 2–32 letters, numbers, dashes or underscores.';
+
+  @override
   String get loginFootnote =>
       'Google sign-in needs no email confirmation. Email sign-ups must confirm the address before the journal opens.';
 

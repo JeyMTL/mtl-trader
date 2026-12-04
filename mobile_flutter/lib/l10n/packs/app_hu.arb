@@ -885,5 +885,8 @@
   "syncErrorServer": "Ez a szervernév ismeretlen. Másold ki a szerver nevét pontosan úgy, ahogyan a brókered üdvözlő e-mailjében vagy az MT5 bejelentkezési ablakában szerepel — a kis- és nagybetűk, valamint az írásjelek számítanak.",
   "syncErrorPlanEnded": "A szinkronizálás leállt, mert a csomagod lejárt. Újítsd meg a szinkronizálás folytatásához — a naplód megőriz mindent, amit már importáltál.",
   "syncErrorHost": "Nem tudtunk bejelentkezni erre a fiókra a szinkronizációs szerverünkön. Az adataid valószínűleg helyesek — a hiba a mi oldalunkon van. A rendszer automatikusan újrapróbálja; ha a hiba továbbra is fennáll, lépj kapcsolatba a támogatással.",
-  "syncErrorUnknown": "Ezt a fiókot nem sikerült csatlakoztatni. Ellenőrizd, hogy a számlaszám, a szerver és a befektetői jelszó megegyezik-e a bróker által megadottakkal, majd lépj kapcsolatba a támogatással, ha a hiba továbbra is fennáll."
+  "syncErrorUnknown": "Ezt a fiókot nem sikerült csatlakoztatni. Ellenőrizd, hogy a számlaszám, a szerver és a befektetői jelszó megegyezik-e a bróker által megadottakkal, majd lépj kapcsolatba a támogatással, ha a hiba továbbra is fennáll.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

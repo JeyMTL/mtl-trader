@@ -885,5 +885,8 @@
   "syncErrorServer": "Nome del server non riconosciuto. Copia il server esattamente come appare nell'email di benvenuto del broker o nella schermata di accesso di MT5: fa distinzione tra maiuscole/minuscole e punteggiatura.",
   "syncErrorPlanEnded": "La sincronizzazione si è interrotta perché il piano è scaduto. Rinnovalo per riprendere la sincronizzazione: il tuo diario conserverà tutto ciò che è già stato importato.",
   "syncErrorHost": "Impossibile accedere a questo conto sul nostro server di sincronizzazione. I tuoi dati sono probabilmente corretti, si tratta di un problema dal nostro lato. Il sistema riproverà automaticamente; se il problema persiste, contatta l'assistenza.",
-  "syncErrorUnknown": "Impossibile connettere questo conto. Verifica che il numero di conto, il server e la password investitore corrispondano a quelli forniti dal broker, quindi contatta l'assistenza se il problema persiste."
+  "syncErrorUnknown": "Impossibile connettere questo conto. Verifica che il numero di conto, il server e la password investitore corrispondano a quelli forniti dal broker, quindi contatta l'assistenza se il problema persiste.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

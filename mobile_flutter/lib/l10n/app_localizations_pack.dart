@@ -220,6 +220,15 @@ class AppLocalizationsPack extends AppLocalizations {
   String get passwordTooShort => _read('passwordTooShort') ?? _en.passwordTooShort;
 
   @override
+  String get referralCodeLabel => _read('referralCodeLabel') ?? _en.referralCodeLabel;
+
+  @override
+  String get referralCodeHint => _read('referralCodeHint') ?? _en.referralCodeHint;
+
+  @override
+  String get referralCodeInvalid => _read('referralCodeInvalid') ?? _en.referralCodeInvalid;
+
+  @override
   String get loginFootnote => _read('loginFootnote') ?? _en.loginFootnote;
 
   @override

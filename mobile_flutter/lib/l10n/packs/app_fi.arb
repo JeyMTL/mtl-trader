@@ -885,5 +885,8 @@
   "syncErrorServer": "Palvelimen nimeä ei tunnistettu. Kopioi palvelimen nimi täsmälleen sellaisena kuin se näkyy välittäjän tervetuliaisviestissä tai MT5:n kirjautumisikkunassa – siinä huomioidaan isot ja pienet kirjaimet sekä välimerkit.",
   "syncErrorPlanEnded": "Synkronointi on pysähtynyt, koska tilauksesi on päättynyt. Uusi tilaus jatkaaksesi synkronointia – päiväkirjasi säilyttää kaiken jo tuodun sisällön.",
   "syncErrorHost": "Tälle tilille ei voitu kirjautua synkronointipalvelimellamme. Tietosi ovat todennäköisesti kunnossa – ongelma on meidän päässämme. Järjestelmä yrittää uudelleen automaattisesti. Jos ongelma jatkuu, ota yhteyttä tukeen.",
-  "syncErrorUnknown": "Tätä tiliä ei voitu yhdistää. Tarkista, että tilinumero, palvelin ja sijoittajasalasana vastaavat välittäjän antamia tietoja, ja ota yhteyttä tukeen, jos ongelma jatkuu."
+  "syncErrorUnknown": "Tätä tiliä ei voitu yhdistää. Tarkista, että tilinumero, palvelin ja sijoittajasalasana vastaavat välittäjän antamia tietoja, ja ota yhteyttä tukeen, jos ongelma jatkuu.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

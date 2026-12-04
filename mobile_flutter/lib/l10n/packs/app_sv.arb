@@ -885,5 +885,8 @@
   "syncErrorServer": "Det servernamnet kändes inte igen. Kopiera servern exakt som den står i mäklarens välkomstmejl eller i MT5:s inloggningsfönster — versaler och skiljetecken räknas.",
   "syncErrorPlanEnded": "Synkroniseringen har stoppats eftersom planen har gått ut. Förnya den för att börja synkronisera igen — din journal behåller allt som redan importerats.",
   "syncErrorHost": "Vi kunde inte logga in på det här kontot på vår synkroniseringsserver. Dina uppgifter är med största sannolikhet korrekta — felet ligger hos oss. Försöket görs om automatiskt; kvarstår det, kontakta supporten.",
-  "syncErrorUnknown": "Det gick inte att ansluta det här kontot. Kontrollera att kontonummer, server och investerarlösenord stämmer med det mäklaren angav och kontakta supporten om det fortsätter att misslyckas."
+  "syncErrorUnknown": "Det gick inte att ansluta det här kontot. Kontrollera att kontonummer, server och investerarlösenord stämmer med det mäklaren angav och kontakta supporten om det fortsätter att misslyckas.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

@@ -885,5 +885,8 @@
   "syncErrorServer": "해당 서버 이름을 인식할 수 없습니다. 브로커의 환영 이메일이나 MT5 로그인 창에 표시된 서버 이름을 대소문자와 문장 부호까지 정확히 복사해 주세요.",
   "syncErrorPlanEnded": "플랜이 종료되어 동기화가 중단되었습니다. 동기화를 다시 시작하려면 플랜을 갱신하세요. 이미 가져온 일지 기록은 그대로 유지됩니다.",
   "syncErrorHost": "동기화 서버에서 이 계정에 로그인할 수 없습니다. 계정 정보 문제는 아니며 서버 측 일시적 오류입니다. 자동으로 다시 시도되며, 문제가 지속되면 고객지원에 문의해 주세요.",
-  "syncErrorUnknown": "이 계정을 연결할 수 없습니다. 계좌 번호, 서버, 인베스터 비밀번호가 브로커에게 받은 정보와 일치하는지 확인한 후, 오류가 지속되면 고객지원에 문의해 주세요."
+  "syncErrorUnknown": "이 계정을 연결할 수 없습니다. 계좌 번호, 서버, 인베스터 비밀번호가 브로커에게 받은 정보와 일치하는지 확인한 후, 오류가 지속되면 고객지원에 문의해 주세요.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

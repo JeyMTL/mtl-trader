@@ -885,5 +885,8 @@
   "syncErrorServer": "Bu sunucu adı tanınmadı. Sunucuyu brokerinizin hoş geldin e-postasındaki veya MT5 giriş penceresindeki haliyle birebir kopyalayın — büyük/küçük harf ve noktalama önemlidir.",
   "syncErrorPlanEnded": "Plan sona erdiği için senkronizasyon durdu. Tekrar senkronize etmek için planı yenileyin — günlüğünüz içe aktarılmış her şeyi korur.",
   "syncErrorHost": "Bu hesaba senkronizasyon sunucumuzda giriş yapamadık. Bilgileriniz büyük olasılıkla doğru — sorun bizim tarafımızda. Otomatik olarak yeniden deneniyor; böyle devam ederse destek ekibimizle iletişime geçin.",
-  "syncErrorUnknown": "Bu hesap bağlanamadı. Hesap numarası, sunucu ve yatırımcı şifresinin brokerinizin verdiği bilgilerle eşleştiğini kontrol edin, sorun sürerse destek ekibimizle iletişime geçin."
+  "syncErrorUnknown": "Bu hesap bağlanamadı. Hesap numarası, sunucu ve yatırımcı şifresinin brokerinizin verdiği bilgilerle eşleştiğini kontrol edin, sorun sürerse destek ekibimizle iletişime geçin.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

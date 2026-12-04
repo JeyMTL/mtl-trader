@@ -885,5 +885,8 @@
   "syncErrorServer": "Ta nazwa serwera nie została rozpoznana. Skopiuj serwer dokładnie tak, jak występuje w wiadomości powitalnej od brokera lub w oknie logowania MT5 — wielkość liter i znaki mają znaczenie.",
   "syncErrorPlanEnded": "Synchronizacja została zatrzymana, ponieważ plan wygasł. Odnów go, aby wznowić synchronizację — dziennik zachowa wszystko, co już zaimportowano.",
   "syncErrorHost": "Nie udało się zalogować na ten rachunek na naszym serwerze synchronizacji. Twoje dane są najprawdopodobniej poprawne — problem jest po naszej stronie. Próba jest powtarzana automatycznie; jeśli to się utrzyma, skontaktuj się z pomocą.",
-  "syncErrorUnknown": "Nie udało się połączyć tego rachunku. Sprawdź, czy numer rachunku, serwer i hasło inwestora są takie, jak podał broker, a jeśli nadal się nie udaje, skontaktuj się z pomocą."
+  "syncErrorUnknown": "Nie udało się połączyć tego rachunku. Sprawdź, czy numer rachunku, serwer i hasło inwestora są takie, jak podał broker, a jeśli nadal się nie udaje, skontaktuj się z pomocą.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

@@ -885,5 +885,8 @@
   "syncErrorServer": "无法识别该服务器名称。请按经纪商欢迎邮件或 MT5 登录窗口中显示的内容原样复制服务器名 —— 大小写和标点都很重要。",
   "syncErrorPlanEnded": "由于方案已到期，同步已停止。续订后即可恢复同步 —— 您的日志会保留所有已导入的内容。",
   "syncErrorHost": "我们的同步服务器无法登录此账户。您的信息很可能是正确的 —— 问题出在我们这边。系统会自动重试；如果一直如此，请联系客服。",
-  "syncErrorUnknown": "无法连接此账户。请检查账户号码、服务器和投资者密码是否与经纪商提供的一致，如果仍然失败请联系客服。"
+  "syncErrorUnknown": "无法连接此账户。请检查账户号码、服务器和投资者密码是否与经纪商提供的一致，如果仍然失败请联系客服。",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

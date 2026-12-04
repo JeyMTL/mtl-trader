@@ -885,5 +885,8 @@
   "syncErrorServer": "サーバー名が認識されませんでした。ブローカーからの案内メールまたはMT5のログイン画面に表示されているサーバー名を正確にコピーしてください（大文字・小文字や記号も区別されます）。",
   "syncErrorPlanEnded": "プランの有効期限が切れたため、同期が停止しました。同期を再開するにはプランを更新してください。すでにインポートされたデータはジャーナルに保持されます。",
   "syncErrorHost": "同期サーバーでこの口座にサインインできませんでした。お客様の入力内容ではなく、当社側の問題の可能性があります。自動的に再試行されますが、状況が変わらない場合はサポートにお問い合わせください。",
-  "syncErrorUnknown": "この口座を接続できませんでした。口座番号、サーバー名、閲覧用パスワードがブローカーからの情報と一致しているか確認し、失敗が続く場合はサポートにお問い合わせください。"
+  "syncErrorUnknown": "この口座を接続できませんでした。口座番号、サーバー名、閲覧用パスワードがブローカーからの情報と一致しているか確認し、失敗が続く場合はサポートにお問い合わせください。",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

@@ -885,5 +885,8 @@
   "syncErrorServer": "Toks serverio pavadinimas nebuvo atpažintas. Nukopijuokite serverį tiksliai taip, kaip jis nurodytas brokerio pasveikinimo laiške arba MT5 prisijungimo lange – didžiosios raidės ir skyryba turi reikšmės.",
   "syncErrorPlanEnded": "Sinchronizavimas sustabdytas, nes planas pasibaigė. Atnaujinkite jį, kad sinchronizavimas vėl veiktų – žurnalas išsaugos viską, kas jau importuota.",
   "syncErrorHost": "Nepavyko prisijungti prie šios sąskaitos mūsų sinchronizavimo serveryje. Jūsų duomenys greičiausiai teisingi – problema mūsų pusėje. Bandymas kartojamas automatiškai; jei tai nesikeis, susisiekite su pagalba.",
-  "syncErrorUnknown": "Šios sąskaitos prijungti nepavyko. Patikrinkite, ar sąskaitos numeris, serveris ir investuotojo slaptažodis sutampa su brokerio pateiktais duomenimis, o jei vis tiek nepavyksta, susisiekite su pagalba."
+  "syncErrorUnknown": "Šios sąskaitos prijungti nepavyko. Patikrinkite, ar sąskaitos numeris, serveris ir investuotojo slaptažodis sutampa su brokerio pateiktais duomenimis, o jei vis tiek nepavyksta, susisiekite su pagalba.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

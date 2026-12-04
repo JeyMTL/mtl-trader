@@ -885,5 +885,8 @@
   "syncErrorServer": "Tento název serveru nebyl rozpoznán. Zkopírujte server přesně tak, jak je uveden v uvítacím e-mailu od brokera nebo v přihlašovacím okně MT5 – záleží na velikosti písmen i interpunkci.",
   "syncErrorPlanEnded": "Synchronizace byla zastavena, protože platnost předplatného skončila. Obnovte jej pro opětovné spuštění synchronizace – váš deník uchová vše již importované.",
   "syncErrorHost": "K tomuto účtu se na našem synchronizačním serveru nepodařilo přihlásit. Vaše údaje jsou pravděpodobně v pořádku – chyba je na naší straně. Pokus se automaticky opakuje; pokud stav přetrvává, kontaktujte podporu.",
-  "syncErrorUnknown": "Tento účet se nepodařilo připojit. Zkontrolujte, zda číslo účtu, server a heslo investora odpovídají údajům od brokera, a pokud selhání přetrvává, kontaktujte podporu."
+  "syncErrorUnknown": "Tento účet se nepodařilo připojit. Zkontrolujte, zda číslo účtu, server a heslo investora odpovídají údajům od brokera, a pokud selhání přetrvává, kontaktujte podporu.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

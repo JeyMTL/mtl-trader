@@ -885,5 +885,8 @@
   "syncErrorServer": "Le nom de ce serveur n'a pas été reconnu. Copiez le nom du serveur exactement tel qu'il apparaît dans l'e-mail de bienvenue de votre courtier ou dans la fenêtre de connexion MT5 (respectez la casse et la ponctuation).",
   "syncErrorPlanEnded": "La synchronisation s'est arrêtée car votre abonnement a expiré. Renouvelez-le pour la reprendre — votre journal conserve tout ce qui a déjà été importé.",
   "syncErrorHost": "Impossible de se connecter à ce compte sur notre serveur de synchronisation. Vos identifiants sont très probablement corrects, le problème vient de notre côté. La tentative est relancée automatiquement. Si le problème persiste, contactez le support.",
-  "syncErrorUnknown": "Impossible de connecter ce compte. Vérifiez que le numéro de compte, le serveur et le mot de passe investisseur correspondent aux informations fournies par votre courtier, puis contactez le support si le problème persiste."
+  "syncErrorUnknown": "Impossible de connecter ce compte. Vérifiez que le numéro de compte, le serveur et le mot de passe investisseur correspondent aux informations fournies par votre courtier, puis contactez le support si le problème persiste.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

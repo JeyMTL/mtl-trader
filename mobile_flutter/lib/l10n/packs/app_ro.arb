@@ -885,5 +885,8 @@
   "syncErrorServer": "Numele acelui server nu a fost recunoscut. Copiază serverul exact cum apare în e-mailul de bun venit al brokerului sau în fereastra de autentificare din MT5 — majusculele și semnele contează.",
   "syncErrorPlanEnded": "Sincronizarea s-a oprit pentru că abonamentul a expirat. Reînnoiește-l pentru a relua sincronizarea — jurnalul păstrează tot ce a fost deja importat.",
   "syncErrorHost": "Nu am putut intra în acest cont pe serverul nostru de sincronizare. Datele tale sunt probabil corecte — problema este la noi. Încercarea se repetă automat; dacă rămâne așa, contactează suportul.",
-  "syncErrorUnknown": "Acest cont nu a putut fi conectat. Verifică dacă numărul contului, serverul și parola de investitor corespund celor date de broker, apoi contactează suportul dacă problema persistă."
+  "syncErrorUnknown": "Acest cont nu a putut fi conectat. Verifică dacă numărul contului, serverul și parola de investitor corespund celor date de broker, apoi contactează suportul dacă problema persistă.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

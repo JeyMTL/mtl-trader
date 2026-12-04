@@ -334,6 +334,24 @@ abstract class AppLocalizations {
   /// **'Use at least 6 characters.'**
   String get passwordTooShort;
 
+  /// No description provided for @referralCodeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Partner code (optional)'**
+  String get referralCodeLabel;
+
+  /// No description provided for @referralCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The code from whoever invited you'**
+  String get referralCodeHint;
+
+  /// No description provided for @referralCodeInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Codes are 2–32 letters, numbers, dashes or underscores.'**
+  String get referralCodeInvalid;
+
   /// No description provided for @loginFootnote.
   ///
   /// In en, this message translates to:

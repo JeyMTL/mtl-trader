@@ -885,5 +885,8 @@
   "syncErrorServer": "Naziv poslužitelja nije prepoznat. Kopirajte poslužitelj točno onako kako se pojavljuje u e-poruci dobrodošlice vašeg brokera ili u prozoru za prijavu u MT5 — osjetljiv je na velika i mala slova te interpunkciju.",
   "syncErrorPlanEnded": "Sinkronizacija je zaustavljena jer je pretplata istekla. Obnovite je kako biste nastavili sinkronizaciju — vaš dnevnik čuva sve što je već uvezeno.",
   "syncErrorHost": "Nismo se mogli prijaviti na ovaj račun na našem poslužitelju za sinkronizaciju. Vaši podaci su najvjerojatnije u redu — problem je s naše strane. Pokušaj se automatski ponavlja; ako potraje, kontaktirajte podršku.",
-  "syncErrorUnknown": "Povezivanje ovog računa nije uspjelo. Provjerite odgovaraju li broj računa, poslužitelj i lozinka za investitora podacima koje vam je dao broker, a zatim kontaktirajte podršku ako se problem nastavi."
+  "syncErrorUnknown": "Povezivanje ovog računa nije uspjelo. Provjerite odgovaraju li broj računa, poslužitelj i lozinka za investitora podacima koje vam je dao broker, a zatim kontaktirajte podršku ako se problem nastavi.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

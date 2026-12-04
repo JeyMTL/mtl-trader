@@ -885,5 +885,8 @@
   "syncErrorServer": "Dette servernavn blev ikke genkendt. Kopier serveren nøjagtigt, som den fremgår i din brokers velkomst-e-mail eller i MT5's login-vindue – der skelnes mellem store og små bogstaver samt tegnsætning.",
   "syncErrorPlanEnded": "Synkroniseringen er stoppet, fordi abonnementet er udløbet. Forny det for at genoptage synkroniseringen – din journal beholder alt, der allerede er importeret.",
   "syncErrorHost": "Vi kunne ikke logge ind på denne konto på vores synkroniseringsserver. Dine oplysninger er sandsynligvis fine – fejlen ligger hos os. Der prøves automatisk igen; hvis det fortsætter, skal du kontakte support.",
-  "syncErrorUnknown": "Denne konto kunne ikke tilsluttes. Kontroller, at kontonummer, server og investoradgangskode matcher det, brokeren gav dig, og kontakt support, hvis det bliver ved med at fejle."
+  "syncErrorUnknown": "Denne konto kunne ikke tilsluttes. Kontroller, at kontonummer, server og investoradgangskode matcher det, brokeren gav dig, og kontakt support, hvis det bliver ved med at fejle.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

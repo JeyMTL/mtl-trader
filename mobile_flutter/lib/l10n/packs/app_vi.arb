@@ -885,5 +885,8 @@
   "syncErrorServer": "Không nhận ra tên máy chủ đó. Hãy sao chép máy chủ đúng như trong email chào mừng của broker hoặc trong cửa sổ đăng nhập MT5 — chữ hoa và dấu câu đều quan trọng.",
   "syncErrorPlanEnded": "Đồng bộ đã dừng vì gói dịch vụ đã hết hạn. Gia hạn để đồng bộ lại — nhật ký của bạn vẫn giữ mọi thứ đã nhập.",
   "syncErrorHost": "Chúng tôi không thể đăng nhập tài khoản này trên máy chủ đồng bộ. Thông tin của bạn nhiều khả năng vẫn đúng — lỗi ở phía chúng tôi. Hệ thống tự thử lại; nếu vẫn vậy, hãy liên hệ hỗ trợ.",
-  "syncErrorUnknown": "Không thể kết nối tài khoản này. Hãy kiểm tra số tài khoản, máy chủ và mật khẩu nhà đầu tư có khớp với thông tin broker cung cấp không, rồi liên hệ hỗ trợ nếu vẫn lỗi."
+  "syncErrorUnknown": "Không thể kết nối tài khoản này. Hãy kiểm tra số tài khoản, máy chủ và mật khẩu nhà đầu tư có khớp với thông tin broker cung cấp không, rồi liên hệ hỗ trợ nếu vẫn lỗi.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

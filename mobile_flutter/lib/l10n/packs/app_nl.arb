@@ -885,5 +885,8 @@
   "syncErrorServer": "Die servernaam werd niet herkend. Kopieer de server precies zoals die in de welkomstmail van je broker of in het inlogvenster van MT5 staat — hoofdletters en leestekens tellen mee.",
   "syncErrorPlanEnded": "Het synchroniseren is gestopt omdat het abonnement is afgelopen. Verleng het om weer te synchroniseren — je journaal behoudt alles wat al is geïmporteerd.",
   "syncErrorHost": "We konden niet inloggen op deze rekening op onze synchronisatieserver. Je gegevens zijn waarschijnlijk in orde — dit ligt aan onze kant. Het wordt automatisch opnieuw geprobeerd; blijft het zo, neem dan contact op met support.",
-  "syncErrorUnknown": "Deze rekening kon niet worden verbonden. Controleer of het rekeningnummer, de server en het investeerderswachtwoord kloppen met wat je broker heeft gegeven, en neem contact op met support als het blijft mislukken."
+  "syncErrorUnknown": "Deze rekening kon niet worden verbonden. Controleer of het rekeningnummer, de server en het investeerderswachtwoord kloppen met wat je broker heeft gegeven, en neem contact op met support als het blijft mislukken.",
+  "referralCodeLabel": "Partner code (optional)",
+  "referralCodeHint": "The code from whoever invited you",
+  "referralCodeInvalid": "Codes are 2–32 letters, numbers, dashes or underscores."
 }

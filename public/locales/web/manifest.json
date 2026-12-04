@@ -2,6 +2,13 @@
   "total": 1448,
   "packs": [
     {
+      "code": "af",
+      "translated": 208,
+      "total": 1448,
+      "percent": 14,
+      "complete": false
+    },
+    {
       "code": "ar",
       "translated": 1448,
       "total": 1448,
@@ -9,7 +16,21 @@
       "complete": true
     },
     {
+      "code": "az",
+      "translated": 209,
+      "total": 1448,
+      "percent": 14,
+      "complete": false
+    },
+    {
       "code": "bg",
+      "translated": 1448,
+      "total": 1448,
+      "percent": 100,
+      "complete": true
+    },
+    {
+      "code": "bn",
       "translated": 1448,
       "total": 1448,
       "percent": 100,
@@ -65,6 +86,13 @@
       "complete": true
     },
     {
+      "code": "fil",
+      "translated": 1448,
+      "total": 1448,
+      "percent": 100,
+      "complete": true
+    },
+    {
       "code": "fr",
       "translated": 1448,
       "total": 1448,
@@ -114,6 +142,13 @@
       "complete": true
     },
     {
+      "code": "kk",
+      "translated": 213,
+      "total": 1448,
+      "percent": 15,
+      "complete": false
+    },
+    {
       "code": "ko",
       "translated": 1448,
       "total": 1448,
@@ -129,6 +164,13 @@
     },
     {
       "code": "lv",
+      "translated": 1448,
+      "total": 1448,
+      "percent": 100,
+      "complete": true
+    },
+    {
+      "code": "ms",
       "translated": 1448,
       "total": 1448,
       "percent": 100,
@@ -191,6 +233,13 @@
       "complete": true
     },
     {
+      "code": "sq",
+      "translated": 210,
+      "total": 1448,
+      "percent": 15,
+      "complete": false
+    },
+    {
       "code": "sr",
       "translated": 1448,
       "total": 1448,
@@ -199,6 +248,27 @@
     },
     {
       "code": "sv",
+      "translated": 1448,
+      "total": 1448,
+      "percent": 100,
+      "complete": true
+    },
+    {
+      "code": "sw",
+      "translated": 207,
+      "total": 1448,
+      "percent": 14,
+      "complete": false
+    },
+    {
+      "code": "ta",
+      "translated": 214,
+      "total": 1448,
+      "percent": 15,
+      "complete": false
+    },
+    {
+      "code": "th",
       "translated": 1448,
       "total": 1448,
       "percent": 100,
