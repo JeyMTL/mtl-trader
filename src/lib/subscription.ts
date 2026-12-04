@@ -433,7 +433,7 @@ export function canUseFeature(
  * account never had a reason to look at the price. These are the two tools that
  * cost money per call, so the trial samples them: one a day here, and a fixed
  * total for the whole trial in `TRIAL_TOTAL_LIMITS`. The daily figure only paces
- * the budget — with a 14-day trial it no longer decides it.
+ * the budget — the trial's length no longer decides it.
  */
 export const TRIAL_DAILY_LIMITS: Partial<Record<PlanFeature, number>> = {
   ai_review: 1,

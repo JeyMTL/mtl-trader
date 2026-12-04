@@ -82,11 +82,12 @@ export async function POST(req: Request) {
       return apiError('auth.signup.profile', error, 500, 'Could not create your profile. Please try again.')
     }
 
-    // The database trigger creates the profile with its own trial length. Until
-    // `20261129_three_day_trial.sql` is applied it still writes 7 days, so an
-    // account created by this request is aligned with TRIAL_DAYS here. A trial
-    // that already started keeps the days it was given; only a row created in
-    // the last few minutes is touched.
+    // The database trigger creates the profile with its own trial length, which
+    // is a copy of `TRIAL_DAYS` kept by the latest trial migration
+    // (`20261213_three_day_trial.sql`). An account created by this request is
+    // aligned with the constant here so the web and the app cannot disagree if
+    // the migration is applied late. A trial that already started keeps the days
+    // it was given; only a row created in the last few minutes is touched.
     const createdAt = Date.parse(authData.user.created_at)
     const isNewAccount = Number.isFinite(createdAt) && Date.now() - createdAt < 15 * 60 * 1000
 

@@ -258,9 +258,9 @@ describe('column value builders', () => {
     expect(fields.current_period_end).toBeNull()
     const days = (new Date(fields.trial_ends_at).getTime() - NOW.getTime()) / (24 * 60 * 60 * 1000)
     expect(days).toBe(TRIAL_DAYS)
-    // Pinned deliberately: `20261210_fourteen_day_trial.sql` writes the same
-    // length in Postgres for app signups, and the two must not drift apart.
-    expect(TRIAL_DAYS).toBe(14)
+    // Pinned deliberately: `20261213_three_day_trial.sql` writes the same length
+    // in Postgres for app signups, and the two must not drift apart.
+    expect(TRIAL_DAYS).toBe(3)
   })
 })
 
