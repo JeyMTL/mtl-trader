@@ -4,7 +4,7 @@ import type { EquityPoint, SimulationResult, Trade } from '@/lib/backtest/types'
 
 const start = Date.UTC(2026, 9, 1)
 
-function trade(pnl: number, rMultiple = pnl / 100): Trade {
+function trade(pnl: number, rMultiple = pnl / 100, costs = 0): Trade {
   return {
     side: 'long',
     entryTime: start,
@@ -14,8 +14,8 @@ function trade(pnl: number, rMultiple = pnl / 100): Trade {
     stopPrice: 99,
     takeProfitPrice: 102,
     lots: 1,
-    grossPnl: pnl,
-    costs: 0,
+    grossPnl: pnl + costs,
+    costs,
     pnl,
     riskAmount: 100,
     rMultiple,
@@ -24,14 +24,14 @@ function trade(pnl: number, rMultiple = pnl / 100): Trade {
   }
 }
 
-function result(pnls: number[], equityValues: number[]): SimulationResult {
+function result(pnls: number[], equityValues: number[], costs = 0): SimulationResult {
   const equity: EquityPoint[] = equityValues.map((equity, index) => ({
     time: start + index * 60_000,
     equity,
     balance: equity,
   }))
   return {
-    trades: pnls.map((pnl) => trade(pnl)),
+    trades: pnls.map((pnl) => trade(pnl, pnl / 100, costs)),
     equity,
     exposureBars: 10,
     barCount: equityValues.length,
@@ -54,6 +54,42 @@ describe('metrics', () => {
     expect(metrics.profitFactor).toBeCloseTo(2, 6)
     expect(metrics.netPnl).toBe(150)
     expect(metrics.expectancy).toBeCloseTo(37.5, 6)
+  })
+
+  it('adds up what the costs took and quotes it against pre-cost profit', () => {
+    const metrics = computeMetrics(result([200, 100, -100, -50], [10_000, 10_200], 5), 10_000)
+
+    expect(metrics.totalCosts).toBe(20)
+    // The winners made 205 + 105 before their own costs, so the drag is measured
+    // against 310 — the size of the edge — not against the 300 that survives the
+    // costs. The net base would report a larger 6.67% for the same run.
+    expect(metrics.costDragPct).toBeCloseTo((20 / 310) * 100, 6)
+    expect(metrics.costDragPct!).toBeLessThan((20 / metrics.grossProfit) * 100)
+  })
+
+  it('still measures drag when a trade carries no explicit pre-cost P&L', () => {
+    const bare = trade(200, 2, 2)
+    bare.grossPnl = Number.NaN
+    const metrics = computeMetrics(
+      {
+        trades: [bare],
+        equity: [{ time: start, equity: 10_200, balance: 10_200 }],
+        exposureBars: 1,
+        barCount: 2,
+        from: start,
+        to: start + 60_000,
+        leverageCapped: false,
+      },
+      10_000
+    )
+    // Fallback reconstructs gross as pnl + costs = 202, with 2 of costs charged.
+    expect(metrics.costDragPct).toBeCloseTo((2 / 202) * 100, 6)
+  })
+
+  it('reports no cost drag when there is no gross profit to measure it against', () => {
+    const metrics = computeMetrics(result([-50, -25], [10_000, 9_950], 2), 10_000)
+    expect(metrics.totalCosts).toBe(4)
+    expect(metrics.costDragPct).toBeNull()
   })
 
   it('reports an undefined profit factor instead of infinity when nothing loses', () => {
@@ -84,7 +120,10 @@ describe('metrics', () => {
       returnPct: 0,
     })
     expect(metrics.sharpe).toBeNull()
+    expect(metrics.totalCosts).toBe(0)
+    expect(metrics.costDragPct).toBeNull()
     expect(emptyMetrics(10_000).trades).toBe(0)
+    expect(emptyMetrics(10_000)).toMatchObject({ totalCosts: 0, costDragPct: null })
   })
 
   it('annualises Sharpe only when the curve actually moves', () => {

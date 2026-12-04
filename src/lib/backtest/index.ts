@@ -103,7 +103,7 @@ function assumptionsFor(
 ): string[] {
   const list = [
     'Signals are decided on a bar close and filled at the next bar’s open — a bar cannot trade its own close.',
-    'Spread is charged as a fixed half-spread on entry and exit; slippage always goes against the position.',
+    `Spread is charged as a fixed half-spread of ${config.costs.spread} price units on entry and exit, and slippage of ${config.costs.slippage} on every fill always goes against the position.`,
     `Commission of ${config.costs.commission} per round-turn trade is charged on every trade.`,
     'When a bar’s range touches both the stop and the target, the stop is assumed to fill first.',
     'A position still open on the final bar is closed at that bar’s close, so reported P&L is realised.',
@@ -233,6 +233,14 @@ export function runBacktest(request: BacktestRequest): BacktestReport {
   }
 
   const warnings: string[] = []
+  // A cost-free run is the best case that can never be traded. It is stated as a
+  // warning rather than buried in the assumptions because it changes the result
+  // more than most of the decisions a reader will argue about.
+  if (config.costs.spread <= 0 && config.costs.slippage <= 0 && config.costs.commission <= 0) {
+    warnings.push(
+      'This run charges no spread, slippage or commission. Real fills cost money, so treat the return, the profit factor and the drawdown as the best end of a range rather than what the account would have done.'
+    )
+  }
   if (metrics.trades < 30) {
     warnings.push(
       `Only ${metrics.trades} trades. Below about 30, a win rate or profit factor is noise rather than evidence.`

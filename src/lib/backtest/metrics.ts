@@ -19,6 +19,21 @@ export interface Metrics {
   netPnl: number
   grossProfit: number
   grossLoss: number
+  /** Spread, slippage and commission charged across every trade. */
+  totalCosts: number
+  /**
+   * Costs as a share of the profit the winners made *before* those costs, or null
+   * when the winners made nothing to measure them against.
+   *
+   * Gross-of-cost is the base because it is the size of the edge itself: a
+   * strategy that made 1,000 before costs and paid 300 has given up 30% of its
+   * edge, whatever those costs did to the bottom line. Dividing by net profit
+   * instead would produce a bigger number for the same run (43% here) and move
+   * whenever the costs themselves change, so it answers a different question.
+   * A value near or above 100 means the costs are what the strategy is really
+   * trading.
+   */
+  costDragPct: number | null
   /** Null when there are no losing trades: the ratio is infinite. */
   profitFactor: number | null
   expectancy: number
@@ -154,6 +169,19 @@ export function computeMetrics(
   const grossProfit = wins.reduce((total, trade) => total + trade.pnl, 0)
   const grossLoss = Math.abs(losses.reduce((total, trade) => total + trade.pnl, 0))
   const netPnl = trades.reduce((total, trade) => total + trade.pnl, 0)
+  // Costs are stored per trade as a positive amount already charged, so this is
+  // a sum and not a difference. `Math.max(0, …)` guards a hand-built trade with
+  // a bad value from subtracting from the total.
+  const totalCosts = trades.reduce((total, trade) => total + Math.max(0, trade.costs || 0), 0)
+  // What the net winners made before their own costs. `grossPnl` is that figure;
+  // the fallback reconstructs it for a trade built without one, so a synthetic
+  // trade cannot silently divide by a smaller number than the engine would.
+  const grossProfitBeforeCosts = wins.reduce((total, trade) => {
+    const before = Number.isFinite(trade.grossPnl)
+      ? trade.grossPnl
+      : trade.pnl + Math.max(0, trade.costs || 0)
+    return total + before
+  }, 0)
 
   const equityCurve = result.equity.map((point) => point.equity)
   const finalEquity =
@@ -220,6 +248,8 @@ export function computeMetrics(
     netPnl,
     grossProfit,
     grossLoss,
+    totalCosts,
+    costDragPct: grossProfitBeforeCosts > 0 ? (totalCosts / grossProfitBeforeCosts) * 100 : null,
     profitFactor:
       grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? null : 0,
     expectancy: trades.length > 0 ? netPnl / trades.length : 0,
@@ -258,6 +288,8 @@ export function emptyMetrics(initialBalance: number, barCount = 0): Metrics {
     netPnl: 0,
     grossProfit: 0,
     grossLoss: 0,
+    totalCosts: 0,
+    costDragPct: null,
     profitFactor: 0,
     expectancy: 0,
     avgWin: 0,

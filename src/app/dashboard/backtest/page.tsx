@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { authedFetch } from '@/lib/api'
 import { useToast } from '@/components/toast'
+import { cn } from '@/lib/utils'
 import BacktestJournal from '@/components/backtest-journal'
 import BacktestCustom, { type CompiledBacktest } from '@/components/backtest-custom'
 import { STRATEGIES, matchStrategyByLabel } from '@/lib/backtest/strategies'
@@ -556,7 +557,47 @@ function BacktestWorkbench() {
           </section>
 
           <section className="rounded-xl border border-border bg-surface p-5">
-            <h2 className="mb-4 text-sm font-semibold text-white">3. Sizing and costs</h2>
+            <h2 className="mb-1 text-sm font-semibold text-white">3. Sizing and costs</h2>
+            <p className="mb-4 text-xs text-gray-500">
+              A result that ignores costs is the best case, not the expected one. These are typical
+              EURUSD figures — set your own if your broker differs.
+            </p>
+
+            <div className="mb-4 flex flex-wrap gap-2">
+              {(
+                [
+                  ['No costs', { spread: 0, slippage: 0, commission: 0 }],
+                  ['Retail spread', { spread: 0.0005, slippage: 0, commission: 0 }],
+                  ['Raw + commission', { spread: 0.00002, slippage: 0.00005, commission: 7 }],
+                  ['Prop firm', { spread: 0.0003, slippage: 0.0001, commission: 0 }],
+                ] as const
+              ).map(([label, preset]) => {
+                const active =
+                  spread === preset.spread &&
+                  slippage === preset.slippage &&
+                  commission === preset.commission
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => {
+                      setSpread(preset.spread)
+                      setSlippage(preset.slippage)
+                      setCommission(preset.commission)
+                    }}
+                    aria-pressed={active}
+                    className={cn(
+                      'rounded-lg border px-2.5 py-1 text-xs transition-colors',
+                      active
+                        ? 'border-primary bg-primary/15 text-white'
+                        : 'border-border text-gray-400 hover:text-white'
+                    )}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
 
             <div className="grid grid-cols-2 gap-3">
               {(
@@ -1057,6 +1098,14 @@ function MetricGrid({ metrics }: { metrics: Metrics }) {
     { label: 'Longest loss run', value: metrics.maxConsecutiveLosses == null ? '—' : String(metrics.maxConsecutiveLosses) },
     { label: 'Exposure', value: pct(metrics.exposurePct, 0) },
     { label: 'Avg R', value: metrics.avgRMultiple === null ? '—' : metrics.avgRMultiple.toFixed(2) },
+    // Costs are part of the result, not a footnote: a strategy whose edge is
+    // smaller than its spread shows up here before it shows up in the account.
+    { label: 'Costs', value: metrics.totalCosts == null ? '—' : money(metrics.totalCosts) },
+    {
+      label: 'Cost drag',
+      value: metrics.costDragPct == null ? '—' : pct(metrics.costDragPct, 1),
+      tone: metrics.costDragPct != null && metrics.costDragPct >= 100 ? 'bad' : undefined,
+    },
   ]
 
   return (
