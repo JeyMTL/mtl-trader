@@ -12,9 +12,9 @@ import 'widgets.dart';
 /// translations.
 ///
 /// The catalogue is far too long for a row of chips, so the card shows the
-/// active choice and opens a searchable sheet. English is compiled in; the other
-/// languages download from the published packs, and a language with no pack yet
-/// still selects, showing English until it is translated.
+/// active choice and opens a searchable sheet. English is compiled in; every
+/// other row is a language a pack is published for, so a choice always changes
+/// the words on the screen.
 class LanguagePicker extends StatelessWidget {
   const LanguagePicker({super.key});
 
@@ -114,8 +114,8 @@ class _LanguageSheetState extends State<_LanguageSheet> {
   }
 
   /// English, and anything with a published or installed pack, counts as
-  /// translated: choosing it gives a localized interface rather than English
-  /// words in a foreign date format.
+  /// translated. It also decides what the sheet lists: a code with none of the
+  /// three is not offered, because choosing it could only show English.
   bool _translated(String code) {
     final packs = LanguagePacks.instance;
     return packs.isBuiltIn(code) ||
@@ -123,9 +123,8 @@ class _LanguageSheetState extends State<_LanguageSheet> {
         packs.infoFor(code) != null;
   }
 
-  /// Translated languages first, then the long tail alphabetically. Someone who
-  /// opens the sheet to change language sees the ones that will actually speak
-  /// back before the ones that still fall back to English.
+  /// Translated languages first, then the rest alphabetically — a language whose
+  /// manifest entry has not landed yet sorts below the ones already known.
   List<AppLanguage> _matches() {
     final needle = _query.text.trim().toLowerCase();
     final entries = [...LocaleController.languages]
@@ -157,6 +156,23 @@ class _LanguageSheetState extends State<_LanguageSheet> {
     }
 
     final packs = LanguagePacks.instance;
+    // Every language in the picker has a published pack, so an unknown one means
+    // the manifest has not landed yet — a first open, or a dropped connection.
+    // Ask once more rather than switching to a language that would stay English.
+    if (!packs.isBuiltIn(code) &&
+        !packs.isInstalled(code) &&
+        packs.infoFor(code) == null) {
+      await packs.refreshManifest();
+      if (packs.infoFor(code) == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.languagePackFailed)),
+          );
+        }
+        return;
+      }
+    }
+
     // An installed pack can be replaced by a newer published one: choosing the
     // language is also the moment to pick up its latest translation.
     final stale = packs.isInstalled(code) && packs.isStale(code);
@@ -363,13 +379,15 @@ class _LanguageSheetState extends State<_LanguageSheet> {
 
     final info = packs.infoFor(entry.code);
     if (info == null) {
+      // The manifest has not arrived yet, so the size is unknown. The row stays
+      // tappable: choosing it fetches the manifest and then the pack.
       return _LanguageRow(
         flag: entry.flag,
         title: entry.nativeName,
         subtitle: entry.englishName,
         active: active,
         onTap: () => _choose(entry.code),
-        trailing: _LanguageBadge(l10n.languageEnglishFallback),
+        trailing: _LanguageBadge(l10n.languageDownload),
       );
     }
 

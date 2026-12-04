@@ -104,8 +104,10 @@ void main() {
     await tester.enterText(find.byType(TextField), 'japan');
     await tester.pumpAndSettle();
     expect(find.text('日本語'), findsOneWidget);
-    // No pack published: the row says so instead of pretending to download.
-    expect(find.textContaining('English until translated'), findsOneWidget);
+    // Shipped, but this mock manifest does not list it yet: the row offers the
+    // download without inventing a size.
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.textContaining('English until translated'), findsNothing);
   });
 
   testWidgets('translated languages sort above the untranslated ones', (
@@ -191,21 +193,39 @@ void main() {
     expect(find.text('🇫🇷'), findsOneWidget);
   });
 
-  testWidgets('a language with no pack is still selectable in English', (
+  testWidgets('a language with no published pack is never switched to', (
     tester,
   ) async {
     await tester.pumpWidget(harness());
     await tester.pumpAndSettle();
 
+    // German is shipped, but this mock server publishes no pack for it. Choosing
+    // it must fail loudly rather than leave the interface in English.
     await search(tester, 'deutsch');
     await tester.tap(find.text('Deutsch'));
     await tester.pumpAndSettle();
 
-    expect(LocaleController.instance.code, 'de');
+    expect(LocaleController.instance.code, isNull);
     expect(LanguagePacks.instance.isInstalled('de'), isFalse);
-    // Dates and numbers follow German; the words stay English until translated.
-    expect(find.text('Language'), findsOneWidget);
-    expect(find.text('Deutsch'), findsOneWidget);
+    expect(
+      find.textContaining('Could not download this language'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the catalogue holds only languages with a published pack', (
+    tester,
+  ) async {
+    final codes = LocaleController.languages.map((entry) => entry.code).toSet();
+
+    expect(
+      codes,
+      containsAll(<String>['en', 'fr', 'de', 'ja', 'af', 'fil', 'zh', 'kk']),
+    );
+    // Packs were never written for these, so the picker must not offer them.
+    expect(codes, isNot(contains('am')));
+    expect(codes, isNot(contains('te')));
+    expect(codes, isNot(contains('zu')));
   });
 
   testWidgets('a failed download keeps the previous language', (tester) async {
