@@ -184,7 +184,9 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
   Future<void> _announceStop(Map<String, dynamic> data) async {
     final lock = _asMap(data['lock']);
     final state = _asMap(data['state']);
-    if (lock['active'] != true || state['breached'] != true) {
+    // `active` alone: a stop reported from open positions has no breach in the
+    // closed-trade numbers, and the trader still has to be told.
+    if (lock['active'] != true) {
       _notifiedDay = null;
       return;
     }
@@ -206,15 +208,17 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
     );
   }
 
-  /// Carries the soft lock to Android, where the accessibility service covers
-  /// MT5. Hard mode leaves the phone alone: its enforcement is the desktop EA.
+  /// Carries the stop to Android, where the accessibility service covers MT5.
+  ///
+  /// Both modes cover: `hard` differs by refusing the override, not by leaving
+  /// the phone open. The lock's own `active` is the whole condition — a stop
+  /// reported from floating profit has no closed trade behind it, so the day's
+  /// `state.breached` is false while the day is stopped.
   Future<void> _syncFreezer(Map<String, dynamic> data) async {
     final lock = _asMap(data['lock']);
     final state = _asMap(data['state']);
-    final soft = lock['mode'] == 'soft' &&
-        lock['active'] == true &&
-        state['breached'] == true;
-    if (!soft) {
+    final covering = lock['active'] == true;
+    if (!covering) {
       await Mt5Freezer.sync(active: false);
       return;
     }
@@ -249,9 +253,9 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
     if (data == null || data['missing'] == true) return false;
     final lock = data['lock'];
     if (lock is! Map) return false;
-    if (lock['active'] != true) return false;
-    final state = data['state'];
-    return state is Map && state['breached'] == true;
+    // The server has already folded every kind of stop into `active`, including
+    // one reported from floating profit, which the day's trades do not show.
+    return lock['active'] == true;
   }
 
   bool get _soft {

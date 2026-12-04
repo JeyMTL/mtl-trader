@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/subscription.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/daily_stop_bus.dart';
+import '../services/journal_api.dart';
 import '../services/mt5_freezer.dart';
 import '../services/session_reminders.dart';
 import '../ui/theme.dart';
@@ -20,6 +21,11 @@ import 'day_lock_gate.dart' show FreezerDisclosureDialog;
 /// written on the desk is the rule the phone reminds about and the rule the
 /// daily stop measures. Nothing is computed here: the stop itself is decided by
 /// `/api/day-state`, and this screen only stores what the trader committed to.
+///
+/// The three settings that create the stop — the loss budget, the trade cap and
+/// the lock mode — go through `POST /api/rules` instead of a direct write, because
+/// they are the rule the lock is computed from and the route is the only place
+/// that can see today's trades and refuse a looser rule while the stop holds.
 ///
 /// The order follows the way a session runs: the checklist first, then the days
 /// and sessions it applies to, then the daily stop, then the reminder lead time.
@@ -227,6 +233,15 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
     final maxTrades = int.tryParse(_maxTrades.text.trim()) ?? 0;
 
     try {
+      // The rule that creates the daily stop is server-owned: the route loads
+      // today's trades and answers 403 rather than let a stopped day be loosened.
+      await JournalApi().saveDailyStop(
+        lossLimit: lossLimit > 0 ? lossLimit : 0,
+        maxTrades: maxTrades > 0 ? maxTrades : 0,
+        // A lapsed Pro account must not keep saving a mode it cannot enforce.
+        lockMode: _lockMode == 'hard' && !_proTools ? 'soft' : _lockMode,
+      );
+
       await Supabase.instance.client.from('playbooks').upsert(
         {
           'user_id': uid,
@@ -247,10 +262,6 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
           'reminder_minutes': _reminderMinutes,
           'reminders_enabled': _remindersEnabled,
           'notes': _notes.text.trim(),
-          'daily_loss_limit': lossLimit > 0 ? lossLimit : 0,
-          'max_trades_per_day': maxTrades > 0 ? maxTrades : 0,
-          // A lapsed Pro account must not keep saving a mode it cannot enforce.
-          'lock_mode': _lockMode == 'hard' && !_proTools ? 'soft' : _lockMode,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         },
         onConflict: 'user_id',

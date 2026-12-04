@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The soft lock's phone-side enforcement: freeze the MetaTrader 5 app.
+/// The daily stop's phone-side enforcement: freeze the MetaTrader 5 app in both
+/// modes. `soft` and `hard` differ in whether an override is allowed, not in
+/// whether the phone is covered.
 ///
 /// The decision is still the server's. This bridge only carries the answer to
 /// the Android accessibility service, which covers MT5 until the day is

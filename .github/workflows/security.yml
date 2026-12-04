@@ -33,13 +33,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # A belt-and-braces check: the service-role key must never sit in the
-      # client or in any committed env file.
-      - name: No real env files are tracked
+      # A belt-and-braces check on top of gitleaks: a key file with an
+      # unremarkable name is still a key file, and .gitignore alone does not stop
+      # `git add -f`. Anything listed here must never be tracked, whatever the
+      # content scan says.
+      - name: No secret material is tracked
         run: |
-          tracked=$(git ls-files | grep -E '(^|/)\.env(\..*)?$' | grep -v '\.env\.example$' || true)
+          tracked=$(git ls-files | grep -E '(^|/)(\.env(\..*)?|firebase-service-account\.json|google-services\.json|key\.properties)$|\.(jks|keystore|p12|pem)$' | grep -v '\.env\.example$' || true)
           if [ -n "$tracked" ]; then
-            echo "::error::env files are committed: $tracked"
+            echo "::error::secret material is committed: $tracked"
             exit 1
           fi
 

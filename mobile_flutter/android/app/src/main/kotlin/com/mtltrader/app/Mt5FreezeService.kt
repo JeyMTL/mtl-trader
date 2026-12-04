@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -20,7 +21,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Freezes MetaTrader 5 on this phone while the journal's soft lock is active.
+ * Freezes MetaTrader 5 on this phone while the daily stop is active — soft or
+ * hard. Hard differs only in that the journal offers no override.
  *
  * The service never reads screen content: it only looks at which package is in
  * front and, if it is MT5, covers it with an overlay that offers a way back to
@@ -146,18 +148,74 @@ class Mt5FreezeService : AccessibilityService() {
     private fun lockPrefs(): SharedPreferences =
         getSharedPreferences(PREFS, MODE_PRIVATE)
 
+    /**
+     * Whether MT5 is covered right now.
+     *
+     * The cover is anchored to uptime, not to the wall clock. A trader who is
+     * tilted enough to bypass their own loss limit can open Android Settings,
+     * turn off automatic time and move the date forward a day — comparing `until`
+     * against `currentTimeMillis()` lifted the cover instantly. The anchor is
+     * taken when the lock first arrives and counts down on `elapsedRealtime()`,
+     * which no user-facing setting can move.
+     *
+     * A reboot resets that clock, so an anchor from before a restart cannot be
+     * trusted: uptime is then lower than the anchor's own timestamp, and the
+     * remaining time is recomputed from the wall clock once. Reboot *and* a clock
+     * change together can therefore still shorten a cover, which is the limit of
+     * what a client-side guard can promise.
+     */
     private fun shouldFreeze(): Boolean {
-        val values = lockPrefs().all
-        if (values[KEY_ACTIVE] as? Boolean != true) return false
-        val until = when (val raw = values[KEY_UNTIL]) {
-            is Long -> raw
-            is Int -> raw.toLong()
-            is String -> raw.toLongOrNull() ?: 0L
-            else -> 0L
+        val prefs = lockPrefs()
+        val values = prefs.all
+        if (values[KEY_ACTIVE] as? Boolean != true) {
+            clearAnchor(prefs)
+            return false
         }
+
+        val until = number(values, KEY_UNTIL)
         // An open-ended value is treated as active; the app rewrites it on the
         // next day-state read anyway, and a reset must never leave MT5 frozen.
-        return until <= 0L || System.currentTimeMillis() < until
+        if (until <= 0L) return true
+
+        val nowWall = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val anchorUntil = number(values, KEY_ANCHOR_UNTIL)
+        val anchorAt = number(values, KEY_ANCHOR_AT)
+        val deadline = number(values, KEY_ANCHOR_DEADLINE)
+
+        // The same lock, and uptime has not restarted since the anchor was taken.
+        if (anchorUntil == until && deadline > 0L && nowElapsed >= anchorAt) {
+            return nowElapsed < deadline
+        }
+
+        val remaining = until - nowWall
+        if (remaining <= 0L) {
+            clearAnchor(prefs)
+            return false
+        }
+        prefs.edit()
+            .putLong(KEY_ANCHOR_UNTIL, until)
+            .putLong(KEY_ANCHOR_AT, nowElapsed)
+            .putLong(KEY_ANCHOR_DEADLINE, nowElapsed + remaining)
+            .apply()
+        return true
+    }
+
+    /** `shared_preferences` stores a number as Int or Long depending on size. */
+    private fun number(values: Map<String, *>, key: String): Long = when (val raw = values[key]) {
+        is Long -> raw
+        is Int -> raw.toLong()
+        is String -> raw.toLongOrNull() ?: 0L
+        else -> 0L
+    }
+
+    private fun clearAnchor(prefs: SharedPreferences) {
+        if (!prefs.contains(KEY_ANCHOR_DEADLINE)) return
+        prefs.edit()
+            .remove(KEY_ANCHOR_UNTIL)
+            .remove(KEY_ANCHOR_AT)
+            .remove(KEY_ANCHOR_DEADLINE)
+            .apply()
     }
 
     private fun message(): String = lockPrefs().all[KEY_MESSAGE] as? String ?: ""
@@ -310,6 +368,12 @@ class Mt5FreezeService : AccessibilityService() {
         const val KEY_ACTIVE = "${LOCK_PREFIX}.active"
         const val KEY_UNTIL = "${LOCK_PREFIX}.until"
         const val KEY_MESSAGE = "${LOCK_PREFIX}.message"
+
+        // Written by this service, not by the app: the uptime anchor that makes
+        // the cover survive a wall-clock change (S-7).
+        const val KEY_ANCHOR_UNTIL = "${LOCK_PREFIX}.anchorUntil"
+        const val KEY_ANCHOR_AT = "${LOCK_PREFIX}.anchorAt"
+        const val KEY_ANCHOR_DEADLINE = "${LOCK_PREFIX}.anchorDeadline"
 
         @Volatile
         var instance: Mt5FreezeService? = null

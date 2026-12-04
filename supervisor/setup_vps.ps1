@@ -59,13 +59,14 @@ $SupabaseUrl = 'https://oknrivipgpptsebeyvsq.supabase.co'
 if (Test-Path $EnvFile) {
     Say ".env already exists at $EnvFile - keeping it, skipping prompts"
 } else {
-    Say 'Paste the three values from Vercel -> Settings -> Environment Variables'
-    $ServiceKey = Read-Host 'SUPABASE_SERVICE_ROLE_KEY'
+    # Two values, not three. The supervisor reaches the database through
+    # /api/supervisor/* with its own token; it must never hold the service-role
+    # key, which would put every customer's row one compromised terminal away.
+    Say 'Paste the two sync values from Vercel -> Settings -> Environment Variables'
     $CredKey = Read-Host 'SYNC_CREDENTIAL_KEY'
     $SupToken = Read-Host 'SYNC_SUPERVISOR_TOKEN'
     @(
         "SUPABASE_URL=$SupabaseUrl"
-        "SUPABASE_SERVICE_ROLE_KEY=$ServiceKey"
         "SYNC_CREDENTIAL_KEY=$CredKey"
         "SYNC_SUPERVISOR_TOKEN=$SupToken"
         'APP_URL=https://mtlledger.com'

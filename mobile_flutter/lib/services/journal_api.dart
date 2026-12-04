@@ -728,10 +728,33 @@ class JournalApi {
     }
   }
 
+  /// Saves the settings that create the daily stop.
+  ///
+  /// The columns are server-owned: `POST /api/rules` loads today's trades and
+  /// refuses a looser rule while the day is stopped, which a direct write to
+  /// Postgres cannot know. Every field is optional, so a caller that only moved
+  /// the clock sends only that.
+  Future<Map<String, dynamic>> saveDailyStop({
+    double? lossLimit,
+    int? maxTrades,
+    String? lockMode,
+    String? timezone,
+  }) async {
+    final result = await _api('POST', '/api/rules', <String, dynamic>{
+      if (lossLimit != null) 'daily_loss_limit': lossLimit,
+      if (maxTrades != null) 'max_trades_per_day': maxTrades,
+      if (lockMode != null) 'lock_mode': lockMode,
+      if (timezone != null) 'timezone': timezone,
+    });
+    return result.body;
+  }
+
+  /// The zone decides when the trading day ends, so it is saved the same way as
+  /// the rule itself and cannot be moved out from under an active stop.
   Future<void> updateTimezone(String timezone) async {
     final id = userId;
     if (id == null) throw Exception('Not signed in.');
-    await _db.from('users').update({'timezone': timezone}).eq('id', id);
+    await saveDailyStop(timezone: timezone);
   }
 
   Future<void> signOut() => _db.auth.signOut();

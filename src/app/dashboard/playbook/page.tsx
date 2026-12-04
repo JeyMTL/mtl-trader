@@ -163,6 +163,28 @@ export default function PlaybookPage() {
     if (!userId) return
     setSaving(true)
     const cleaned = normalizePlaybook(playbook)
+
+    // The three settings that create the daily stop are server-owned: the route
+    // can see today's trades and refuses a looser rule while the stop holds. The
+    // columns are no longer writable from the client, so this is the only path.
+    const stopResponse = await fetch('/api/rules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        daily_loss_limit: cleaned.dailyLossLimit,
+        max_trades_per_day: cleaned.maxTradesPerDay,
+        lock_mode: cleaned.lockMode,
+      }),
+    })
+    if (!stopResponse.ok) {
+      const payload = (await stopResponse.json().catch(() => null)) as { error?: string } | null
+      setSaving(false)
+      toast(payload?.error ?? 'Could not save your daily stop. Please try again.', {
+        tone: 'error',
+      })
+      return
+    }
+
     const { error } = await supabase.from('playbooks').upsert(
       {
         user_id: userId,
@@ -172,9 +194,6 @@ export default function PlaybookPage() {
         reminder_minutes: cleaned.reminderMinutes,
         reminders_enabled: cleaned.remindersEnabled,
         notes: cleaned.notes,
-        daily_loss_limit: cleaned.dailyLossLimit,
-        max_trades_per_day: cleaned.maxTradesPerDay,
-        lock_mode: cleaned.lockMode,
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'user_id' }

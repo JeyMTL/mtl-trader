@@ -81,6 +81,19 @@ datetime g_lockedSince = 0;   // the stop instant, in server time
 datetime g_lockUntil = 0;     // the day end the server reported, server time
 long     g_serverSkew = 0;    // server clock minus this terminal's clock, seconds
 string   g_lockMode = "";     // off | soft | hard, as the server reports it
+int      g_lockStatus = 0;     // the last HTTP status the lock poll saw
+bool     g_authWarned = false; // the trader has been told to reconnect
+
+// The day can be over before a trade is closed. The server counts realized
+// profit; only this terminal can see an open position, so it measures floating
+// profit itself, against the budget the server reports.
+double   g_budget = 0;          // the loss budget the server reported; 0 = none
+double   g_realizedPnl = 0;     // the day's realized P&L, as the server computed it
+bool     g_localBreach = false; // a floating loss crossed the budget here
+datetime g_localBreachAt = 0;   // when this terminal measured it
+datetime g_localBreachUntil = 0;// the day end it holds until, in server time
+bool     g_breachReported = false; // the server has been told about this stop
+bool     g_overrideUntilEnd = false; // a written lift: defer to the server today
 
 datetime g_refusedUntil = 0;   // sync is paused until then: the server refused the plan
 string   g_refusedReason = ""; // the server's sentence, kept for the chart comment
@@ -139,6 +152,145 @@ string JsonString(const string body, const string key)
    if(to <= from)
       return "";
    return StringSubstr(body, from, to - from);
+  }
+
+//--- Defined below the lock helpers that call it -----------------------
+void RemovePendingOrders();
+
+//--- The value of `"key":123.45` in the lock answer ----------------------
+double JsonNumber(const string body, const string key)
+  {
+   string needle = "\"" + key + "\":";
+   int at = StringFind(body, needle);
+   if(at < 0)
+      return 0.0;
+
+   int from = at + StringLen(needle);
+   int to = from;
+   int length = StringLen(body);
+   while(to < length)
+     {
+      ushort ch = StringGetCharacter(body, to);
+      if(ch == 44 || ch == 125 || ch == 34 || ch == 32) // , } " space
+         break;
+      to++;
+     }
+   if(to <= from)
+      return 0.0;
+   return StringToDouble(StringSubstr(body, from, to - from));
+  }
+
+//--- Profit on the open positions, swap included ------------------------
+// The number the server cannot compute: it only knows the deals it has been
+// sent, so a position running past the budget looks like an open day to it.
+double FloatingPnl()
+  {
+   double total = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+     {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !PositionSelectByTicket(ticket))
+         continue;
+      total += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+     }
+   return total;
+  }
+
+//--- Tell the server what only this terminal can see --------------------
+// One report per stop: the server records it against the day and pushes the
+// phone from there, so a repeat posts the same fact again for no gain.
+void ReportBreach(const double floating)
+  {
+   if(g_breachReported)
+      return;
+   g_breachReported = true;
+
+   string payload = "{\"userId\":\"" + InpUserId + "\",\"floating\":" +
+                    DoubleToString(floating, 2) + "}";
+   char post[], result[];
+   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " +
+                    InpSyncToken + "\r\n";
+   string answer;
+   StringToCharArray(payload, post, 0, StringLen(payload), CP_UTF8);
+
+   ResetLastError();
+   int status = WebRequest("POST", g_appUrl + "/api/ea/lock", headers, 4000,
+                           post, result, answer);
+   if(status == 200)
+      PrintFormat("Daily stop: reported a floating loss of %.2f to the server.", floating);
+   else
+      PrintFormat("Daily stop: the breach report did not reach the server (HTTP %d).", status);
+  }
+
+//--- The lock this terminal was last given, kept across a restart ------
+// A rotated token plus a restart used to be two ways round the stop: the EA
+// forgot what it had been told. The terminal's own globals survive both, so the
+// lock is remembered until the day it belongs to ends. It is client-side state
+// and a determined trader can delete it, exactly like the EA itself.
+string LockVarKey()
+  {
+   return "MTL_LOCK_UNTIL_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN));
+  }
+
+void RememberLock()
+  {
+   if(g_lockUntil > 0)
+      GlobalVariableSet(LockVarKey(), (double)g_lockUntil);
+  }
+
+void ForgetLock()
+  {
+   if(GlobalVariableCheck(LockVarKey()))
+      GlobalVariableDel(LockVarKey());
+  }
+
+//--- Whether the stop holds here, by the server or by this terminal -----
+bool EffectiveLocked()
+  {
+   if(g_locked)
+      return true;
+   return g_localBreach && g_localBreachUntil > 0 && TimeCurrent() < g_localBreachUntil;
+  }
+
+//--- The instant the stop began, for telling an after-stop fill ---------
+datetime EffectiveSince()
+  {
+   if(g_locked)
+      return g_lockedSince;
+   return g_localBreachAt;
+  }
+
+//--- The floating check, every tick -------------------------------------
+// A poll is thirty seconds; a budget can be lost inside one. This uses the
+// budget and the realized total from the last poll — no network — and only
+// reaches the server on the tick that actually crosses the budget.
+void TickGuard()
+  {
+   if(!InpEnforceLock || g_locked || g_overrideUntilEnd || g_budget <= 0.0)
+      return;
+
+   double floating = FloatingPnl();
+   if(g_realizedPnl + floating > -g_budget)
+      return;
+
+   g_localBreachUntil = g_lockUntil > 0 ? g_lockUntil : TimeCurrent() + 86400;
+   if(!g_localBreach)
+     {
+      g_localBreach = true;
+      g_localBreachAt = TimeCurrent();
+      PrintFormat("Daily stop: open positions are %.2f against a %.2f budget (%.2f realized).",
+                  floating, g_budget, g_realizedPnl);
+      Alert("MTL Ledger: your open positions are past the daily loss budget. "
+            "Resting orders are removed and new fills are closed.");
+      if(InpDeletePending)
+         RemovePendingOrders();
+     }
+   ReportBreach(floating);
+  }
+
+void OnTick()
+  {
+   TickGuard();
   }
 
 //--- Position id -> whether it has a closing deal ------------------------
@@ -452,6 +604,7 @@ bool FetchLock()
    // A long timeout blocks the timer thread, and OnTradeTransaction runs on that
    // same thread: a hung poll would delay the close the lock exists to make.
    int status = WebRequest("GET", url, headers, 4000, data, result, answer);
+   g_lockStatus = status;
    if(status == -1)
      {
       PrintFormat("Lock check failed (%d). Add %s to Tools > Options > Expert Advisors "
@@ -463,6 +616,7 @@ bool FetchLock()
       PrintFormat("Lock check rejected (HTTP %d): %s", status, answer);
       return false;
      }
+   g_authWarned = false;
 
    bool locked = StringFind(answer, "\"locked\":true") >= 0;
    string reason = JsonString(answer, "reason");
@@ -478,6 +632,71 @@ bool FetchLock()
 
    g_lockLastOk = TimeCurrent();
 
+   // The budget and the realized total are what make a floating loss meaningful
+   // here; both are computed on the server, which owns the day's number.
+   g_budget = JsonNumber(answer, "budget");
+   g_realizedPnl = JsonNumber(answer, "realizedPnl");
+
+   if((g_localBreach || g_overrideUntilEnd) && g_localBreachUntil > 0 &&
+      TimeCurrent() >= g_localBreachUntil)
+     {
+      // A new day. The local stop was this terminal's own measurement and the
+      // day it belonged to is over, so forget it and let the server decide.
+      g_localBreach = false;
+      g_overrideUntilEnd = false;
+      g_breachReported = false;
+      g_localBreachAt = 0;
+      g_localBreachUntil = 0;
+      Print("Daily stop: the day rolled over; the local floating stop is cleared.");
+     }
+
+   // A written override starts a fresh budget on the server, which this terminal
+   // cannot recompute from floating profit alone. Once the day has been lifted,
+   // defer to the server for the rest of it instead of re-arming on the same
+   // position every poll.
+   if(StringFind(answer, "\"overridden\":true") >= 0)
+     {
+      g_overrideUntilEnd = true;
+      // Suppression has to expire with the day it belongs to, or a lifted stop
+      // would keep this terminal quiet tomorrow as well.
+      g_localBreachUntil = g_lockUntil > 0 ? g_lockUntil : TimeCurrent() + 86400;
+      if(g_localBreach)
+        {
+         g_localBreach = false;
+         g_localBreachAt = 0;
+         g_breachReported = true; // reported once, and then lifted
+         Print("Daily stop: the day was lifted; this terminal defers to the server until "
+               "the day ends.");
+        }
+     }
+
+   // The day can end without a closed trade: an open position past the budget is
+   // a stop the server cannot see until this terminal says so. Enforce it now,
+   // on this poll, instead of waiting for the loss to be banked.
+   if(!locked && !g_overrideUntilEnd && InpEnforceLock && g_budget > 0.0)
+     {
+      double floating = FloatingPnl();
+      if(g_realizedPnl + floating <= -g_budget)
+        {
+         datetime dayEnd = ParseIsoUtc(JsonString(answer, "until"));
+         // A stop with no day end would never expire; hold it for a day rather
+         // than not at all, and let the next poll replace the instant.
+         if(dayEnd <= 0)
+            dayEnd = TimeCurrent() + 86400;
+         g_localBreachUntil = dayEnd;
+         if(!g_localBreach)
+           {
+            g_localBreach = true;
+            g_localBreachAt = TimeCurrent();
+            PrintFormat("Daily stop: open positions are %.2f against a %.2f budget "
+                        "(%.2f realized).", floating, g_budget, g_realizedPnl);
+            Alert("MTL Ledger: your open positions are past the daily loss budget. "
+                  "Resting orders are removed and new fills are closed.");
+           }
+         ReportBreach(floating);
+        }
+     }
+
    if(locked != g_locked)
      {
       g_locked = locked;
@@ -487,6 +706,7 @@ bool FetchLock()
          // The stop instant, not the moment this poll saw it: a position opened
          // between the breach and the poll is still an after-stop fill.
          g_lockedSince = since > 0 ? since : TimeCurrent();
+         RememberLock();
          PrintFormat("Daily stop active (%s): %s", g_lockMode, reason);
          // Say what happens, not what cannot: a manual market order still fills
          // at the broker before this terminal reports it.
@@ -499,6 +719,7 @@ bool FetchLock()
          g_lockUntil = 0;
          g_serverSkew = 0;
          g_lockMode = "";
+         ForgetLock();
          Print("MTL Ledger: daily stop released.");
         }
      }
@@ -549,14 +770,15 @@ bool OpenedByEntryDeal(const ulong positionId)
 //--- Close a fill that landed while the day was locked -------------------
 void CloseIfLocked(const ulong positionId)
   {
-   if(!InpEnforceLock || !g_locked || !InpCloseNewFills || positionId == 0) return;
+   if(!InpEnforceLock || !EffectiveLocked() || !InpCloseNewFills || positionId == 0) return;
    if(!OpenedByEntryDeal(positionId)) return;
    if(!PositionSelectByTicket(positionId)) return;
 
    // Never close a position that existed before the stop. A partial close of an
    // older trade must not turn the lock into a forced exit.
+   datetime since = EffectiveSince();
    datetime opened = (datetime)PositionGetInteger(POSITION_TIME);
-   if(g_lockedSince > 0 && opened < g_lockedSince)
+   if(since > 0 && opened < since)
       return;
 
    PrintFormat("Daily stop: closing position %I64u opened after the stop.", positionId);
@@ -598,6 +820,42 @@ void CheckLock()
 
    if(!FetchLock())
      {
+      // A refusal is not an outage. 401 means the token was rotated or the EA
+      // was disconnected, 403 that this account is not this terminal's, 429 that
+      // the poll is being throttled — in all three the server answered, so the
+      // last lock stands instead of expiring after a grace window the trader can
+      // wait out. Rotating a token must not be a way to end a stop.
+      if(g_locked && (g_lockStatus == 401 || g_lockStatus == 403 || g_lockStatus == 429))
+        {
+         if(!g_authWarned)
+           {
+            g_authWarned = true;
+            PrintFormat("Daily stop: the server refused this terminal (HTTP %d). The lock "
+                        "is held locally until the day ends; reconnect on the MT5 Sync page.",
+                        g_lockStatus);
+            Alert("MTL Ledger: this terminal is no longer recognised, so the daily stop is "
+                  "being held until the day ends. Reconnect on the MT5 Sync page.");
+           }
+
+         if(InpDeletePending && OrdersTotal() > 0)
+            RemovePendingOrders();
+
+         // The lock still has to end with the day it belongs to; otherwise a
+         // token that is never renewed would freeze the terminal for good.
+         if(g_lockUntil > 0 && TimeCurrent() >= g_lockUntil)
+           {
+            g_locked = false;
+            g_lockedSince = 0;
+            g_lockUntil = 0;
+            g_serverSkew = 0;
+            g_lockMode = "";
+            g_authWarned = false;
+            ForgetLock();
+            Print("Daily stop: the day ended; releasing the held lock.");
+           }
+         return;
+        }
+
       // Keep the last state briefly: a dropped connection is not an unlock.
       if(g_locked && g_lockLastOk > 0 &&
          TimeCurrent() - g_lockLastOk > (datetime)InpUnreachableGraceMinutes * 60)
@@ -607,6 +865,7 @@ void CheckLock()
          g_lockUntil = 0;
          g_serverSkew = 0;
          g_lockMode = "";
+         ForgetLock();
          Print("Daily stop: server unreachable past the grace period; releasing so the "
                "account can still be managed.");
         }
@@ -615,7 +874,7 @@ void CheckLock()
 
    // Nothing to sweep is the common case on a quiet day; walking the order list
    // for it is pure waste.
-   if(g_locked && InpDeletePending && OrdersTotal() > 0)
+   if(EffectiveLocked() && InpDeletePending && OrdersTotal() > 0)
       RemovePendingOrders();
   }
 
@@ -639,6 +898,17 @@ int OnInit()
 
    g_trade.SetDeviationInPoints(InpDeviationPoints);
    EventSetTimer(TIMER_SECONDS);
+
+   // A restart is not an unlock: if this terminal was told it was stopped and the
+   // day has not ended, hold the lock the moment the EA loads, before the first
+   // poll can disagree or be refused.
+   if(GlobalVariableCheck(LockVarKey()) && GlobalVariableGet(LockVarKey()) > (double)TimeCurrent())
+     {
+      g_locked = true;
+      g_lockedSince = TimeCurrent();
+      g_lockUntil = (datetime)GlobalVariableGet(LockVarKey());
+      Print("Daily stop: holding the lock this terminal was given before it restarted.");
+     }
 
    // Do not block the attach with two HTTP calls. Pretend both clocks are due
    // so the first timer tick (five seconds) does the lock check and the first
@@ -683,7 +953,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    // reports it. Deleting it here is also what lets the five-minute poll be safe.
    if(trans.type == TRADE_TRANSACTION_ORDER_ADD)
      {
-      if(g_locked && InpEnforceLock && InpDeletePending && trans.order > 0 &&
+      if(EffectiveLocked() && InpEnforceLock && InpDeletePending && trans.order > 0 &&
          trans.order_state == ORDER_STATE_PLACED)
         {
          if(g_trade.OrderDelete(trans.order))
@@ -721,11 +991,11 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 //--- For an execution EA: refuse to send unless this returns true ----------
 bool MtlOrderAllowed()
   {
-   return !g_locked;
+   return !EffectiveLocked();
   }
 
 bool MtlTradingLocked()
   {
-   return g_locked;
+   return EffectiveLocked();
   }
 //+------------------------------------------------------------------+

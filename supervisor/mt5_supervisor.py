@@ -31,10 +31,15 @@ Design notes:
     SYNC_CREDENTIAL_KEY, the same key the app used to seal it.
 
 Environment:
-    SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
     SYNC_CREDENTIAL_KEY   (base64, 32 bytes - same value as the Next.js app)
-    SYNC_SUPERVISOR_TOKEN (shared secret the ingest endpoint accepts)
+    SYNC_SUPERVISOR_TOKEN (shared secret the ingest and supervisor endpoints accept)
     APP_URL               (defaults to https://mtlledger.com)
+
+    The Supabase service-role key is deliberately *not* used here any more: the
+    database is reached only through `/api/supervisor/connections` and
+    `/api/supervisor/trades`, which are scoped to one table each and accept this
+    host's token. If `SUPABASE_SERVICE_ROLE_KEY` is still in the environment the
+    supervisor says so at startup and tells you to remove it.
     MT5_PATH              (optional - the terminal to try first)
     MT5_PATHS             (optional - more terminals, comma or semicolon separated;
                            any terminal64.exe under Program Files is found anyway)
@@ -239,11 +244,16 @@ BACKFILL_CHUNK_DAYS = 30
 # measured from live ticks and remembered per server.
 SERVER_OFFSET_CACHE = Path(__file__).with_name(".server-offset.json")
 
-REST_HEADERS = {
-    "apikey": SERVICE_KEY,
-    "Authorization": f"Bearer {SERVICE_KEY}",
+# The fleet host does not hold the service-role key. What it needs from the
+# database is two scoped endpoints — one table each, keyed to this host's own
+# token — so a compromise of a machine running third-party terminal binaries no
+# longer reaches every customer's row in every table.
+API_HEADERS = {
+    "Authorization": f"Bearer {SUPERVISOR_TOKEN}",
     "Content-Type": "application/json",
 }
+CONNECTIONS_URL = f"{APP_URL}/api/supervisor/connections"
+TRADES_URL = f"{APP_URL}/api/supervisor/trades"
 
 
 def fail(message):
@@ -255,8 +265,7 @@ def check_config():
     missing = [
         name
         for name, value in (
-            ("SUPABASE_URL", SUPABASE_URL),
-            ("SUPABASE_SERVICE_ROLE_KEY", SERVICE_KEY),
+            ("APP_URL", APP_URL),
             ("SYNC_CREDENTIAL_KEY", CREDENTIAL_KEY),
             ("SYNC_SUPERVISOR_TOKEN", SUPERVISOR_TOKEN),
         )
@@ -264,6 +273,13 @@ def check_config():
     ]
     if missing:
         fail("missing environment: " + ", ".join(missing))
+    # The key is no longer used here and must not be left lying around: it is the
+    # one secret on this host that could read or write every customer's rows.
+    if SERVICE_KEY:
+        print(
+            "[warn] SUPABASE_SERVICE_ROLE_KEY is set but not used. Remove it from this "
+            "host's .env and rotate it; the supervisor reads only /api/supervisor/*."
+        )
     try:
         key_bytes = len(base64.b64decode(CREDENTIAL_KEY))
     except (ValueError, TypeError):
@@ -481,8 +497,8 @@ def claim():
         "limit": str(max(10, FLEET_SIZE) * SUPERVISOR_SHARDS),
     }
     response = requests.get(
-        f"{SUPABASE_URL}/rest/v1/broker_connections",
-        headers=REST_HEADERS,
+        CONNECTIONS_URL,
+        headers=API_HEADERS,
         params=params,
         timeout=TIMEOUT,
     )
@@ -515,8 +531,8 @@ def mark(user_id, status, error=None, synced_at=None, attempt_at=None):
         if attempt_at is not None:
             params["last_attempt_at"] = f"eq.{attempt_at}"
         response = requests.patch(
-            f"{SUPABASE_URL}/rest/v1/broker_connections",
-            headers={**REST_HEADERS, "Prefer": "return=representation"},
+            CONNECTIONS_URL,
+            headers={**API_HEADERS, "Prefer": "return=representation"},
             params=params,
             data=json.dumps(body),
             timeout=TIMEOUT,
@@ -758,12 +774,11 @@ def journal_pnl(user_id, positions):
     if not ids:
         return {}
     response = requests.get(
-        f"{SUPABASE_URL}/rest/v1/trades",
-        headers=REST_HEADERS,
+        TRADES_URL,
+        headers=API_HEADERS,
         params={
-            "select": "position_id,pnl",
-            "user_id": f"eq.{user_id}",
-            "position_id": f"in.({','.join(str(position) for position in ids)})",
+            "userId": user_id,
+            "ids": ",".join(str(position) for position in ids),
             "limit": str(len(ids)),
         },
         timeout=TIMEOUT,
@@ -1016,6 +1031,10 @@ TRADE_RETCODE_DONE = 10009
 
 _lock_checked_at = {}
 
+# The last answer the server actually gave, kept so a refused credential cannot
+# unlock an account that was already stopped. See `lock_state`.
+_last_lock = {}
+
 
 def pending_tickets(orders):
     """Tickets of the resting orders a lock is allowed to cancel."""
@@ -1029,19 +1048,97 @@ def pending_tickets(orders):
 def lock_state(row):
     """Today's lock, exactly as the server answers the guard EA.
 
-    `None` means "could not tell", and every caller treats that as unlocked. An
+    `None` means "could not tell" and every caller treats that as unlocked. An
     outage must never leave a trader unable to close a position, which is the
     same fail-open the EA takes.
+
+    A refusal is not an outage. If the server answers 401/403/429 it has spoken:
+    this host's token is no longer recognised, or it is being throttled. Rotating
+    `SYNC_SUPERVISOR_TOKEN` while an account is stopped used to unlock every slot
+    on the fleet for the rest of the day — the same hole the guard EA had. So the
+    last real answer is remembered, and a refusal keeps it until the day it
+    belongs to ends.
     """
     # The supervisor's own token, not the customer's: a phone-only account never
     # connected an EA and has no `agent_token`, and those are exactly the
     # accounts whose stop only this host can enforce. The server accepts this
     # token for the same users it already syncs, and keys its rate limit per
     # account so one fleet's IP is not mistaken for one terminal.
+    user_id = row["user_id"]
     try:
         response = requests.get(
             f"{APP_URL}/api/ea/lock",
-            params={"userId": row["user_id"]},
+            params={"userId": user_id},
+            headers={"Authorization": f"Bearer {SUPERVISOR_TOKEN}"},
+            timeout=TIMEOUT,
+        )
+    except requests.RequestException:
+        return None
+
+    if response.status_code in (401, 403, 429):
+        remembered = _last_lock.get(user_id)
+        if not remembered or not remembered.get("locked"):
+            return None
+        until = remembered.get("until")
+        try:
+            if until and datetime.fromisoformat(str(until).replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+                # The day the lock belonged to is over, so there is nothing left
+                # to hold and nothing to enforce.
+                _last_lock.pop(user_id, None)
+                return None
+        except ValueError:
+            pass
+        print(
+            f"  {user_id[:8]}… the server refused this host (HTTP {response.status_code}); "
+            "holding the last lock until the day ends."
+        )
+        stale = dict(remembered)
+        stale["stale"] = True
+        return stale
+
+    if response.status_code != 200:
+        return None
+    try:
+        state = response.json()
+    except ValueError:
+        return None
+    _last_lock[user_id] = state
+    return state
+
+
+def floating_pnl():
+    """Profit on the open positions, swap included, in account currency.
+
+    `None` means the terminal would not answer, which says nothing about the
+    account and must not be read as zero: treating it as flat would hide a
+    losing position, and treating it as a breach would stop a flat day.
+    """
+    try:
+        positions = mt5.positions_get()
+    except Exception:  # noqa: BLE001 - a dead IPC pipe is not a breach
+        return None
+    if positions is None:
+        return None
+    total = 0.0
+    for position in positions:
+        total += float(getattr(position, "profit", 0.0) or 0.0)
+        total += float(getattr(position, "swap", 0.0) or 0.0)
+    return total
+
+
+def report_floating_breach(user_id, floating):
+    """Tell the server what only this host can see.
+
+    The stop is computed from closed trades, so a hosted account holding a loser
+    past its budget still looks open to the journal and the phone. This posts the
+    floating number; the server adds it to its own realized total and records the
+    breach, which is what makes every other surface stop too. The server decides,
+    here as everywhere: this reports a number, not a lock.
+    """
+    try:
+        response = requests.post(
+            f"{APP_URL}/api/ea/lock",
+            json={"userId": user_id, "floating": floating},
             headers={"Authorization": f"Bearer {SUPERVISOR_TOKEN}"},
             timeout=TIMEOUT,
         )
@@ -1078,7 +1175,34 @@ def enforce_lock(row, force=False):
     _lock_checked_at[user_id] = now + LOCK_POLL_SECONDS
 
     state = lock_state(row)
-    if not state or not state.get("locked"):
+    if not state:
+        return 0
+
+    locked = bool(state.get("locked"))
+    if not locked:
+        # A hosted account can be past its budget on a position that is still
+        # open, and nothing on the server can see that. Measure it here, and if
+        # the combined number is past the budget, report it: the answer that
+        # comes back is the same lock the EA would have enforced.
+        day = state.get("state") or {}
+        try:
+            budget = float(day.get("lossLimit") or 0)
+            realized = float(day.get("realizedPnl") or 0)
+        except (TypeError, ValueError):
+            budget, realized = 0.0, 0.0
+        floating = floating_pnl() if budget > 0 else None
+        if floating is not None and budget > 0 and realized + floating <= -budget:
+            answer = report_floating_breach(user_id, floating)
+            if answer and answer.get("locked"):
+                state = answer
+                locked = True
+            elif answer is None:
+                # The report never landed. The account is still past the budget,
+                # so hold the lock here rather than trade through a server blip.
+                locked = True
+                state = {"reason": "daily loss budget reached, including open positions"}
+
+    if not locked:
         return 0
 
     try:
@@ -4789,8 +4913,8 @@ def single_connected():
     """
     try:
         response = requests.get(
-            f"{SUPABASE_URL}/rest/v1/broker_connections",
-            headers=REST_HEADERS,
+            CONNECTIONS_URL,
+            headers=API_HEADERS,
             params={
                 "select": (
                     "user_id,broker_name,server,account_login,"
@@ -4848,8 +4972,8 @@ def connection_state(user_id):
     """
     try:
         response = requests.get(
-            f"{SUPABASE_URL}/rest/v1/broker_connections",
-            headers=REST_HEADERS,
+            CONNECTIONS_URL,
+            headers=API_HEADERS,
             params={
                 "select": "status,credential_cipher,last_sync_at,last_attempt_at",
                 "user_id": f"eq.{user_id}",

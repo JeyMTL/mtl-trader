@@ -252,9 +252,14 @@ export async function notifyPropBreach(userId: string, now: Date = new Date()): 
  * shows a message that carries a notification itself and runs no app code for
  * it, so a banner would lose the message that matters.
  *
- * Only the soft lock: a hard lock is the journal wall, which cannot cover an app
- * that is not running. Once per trading day, because the stop stays true until
- * the day rolls over.
+ * Both modes, because they differ in what the trader may do, not in what they
+ * stop: hard refuses the override soft allows. Leaving the phone uncovered in
+ * hard mode made the strictest mode the weaker one on the surface most traders
+ * use, and the journal wall cannot cover an app that is not running anyway.
+ *
+ * Once per stop, because a stop that stays true needs one message, but a lift
+ * followed by the grace run losing its fresh budget is a second stop on the same
+ * day and has to be delivered as one.
  */
 export async function notifyDailyStop(userId: string, now: Date = new Date()): Promise<boolean> {
   const admin = getAdminClient()
@@ -288,7 +293,7 @@ export async function notifyDailyStop(userId: string, now: Date = new Date()): P
     (profileResult.data ?? {}) as AccountState,
     now
   )
-  if (mode !== 'soft') return false
+  if (mode === 'off') return false
 
   const rules = normalizeDailyStop({
     limit: playbookResult.data?.daily_loss_limit,
@@ -302,10 +307,10 @@ export async function notifyDailyStop(userId: string, now: Date = new Date()): P
   let dayResult
   try {
     ;[trades, dayResult] = await Promise.all([
-      loadDayTrades(userId, bounds, 'pnl, close_time'),
+      loadDayTrades(userId, bounds),
       admin
         .from('trading_days')
-        .select('override_at')
+        .select('override_at, reported_breach_at')
         .eq('user_id', userId)
         .eq('day_key', bounds.key)
         .maybeSingle(),
@@ -314,7 +319,32 @@ export async function notifyDailyStop(userId: string, now: Date = new Date()): P
     logEvent('warn', 'push_events.daily_stop_trades', { userId, error })
     return false
   }
-  if (dayResult.error) return false
+  if (dayResult.error) {
+    // A failed read looks exactly like "no override today", so a stop reached
+    // while this table is unreachable would never reach the phone. Say so.
+    logEvent('warn', 'push_events.daily_stop_override', {
+      userId,
+      error: dayResult.error.message,
+    })
+    return false
+  }
+
+  // A stored instant that does not parse is no lift, which is what
+  // `computeDayLock` already does with a bad value; the key has to agree.
+  const parsedOverride = dayResult.data?.override_at
+    ? new Date(dayResult.data.override_at as string)
+    : null
+  const overrideAt =
+    parsedOverride && !Number.isNaN(parsedOverride.getTime()) ? parsedOverride : null
+
+  // A breach a terminal reported from floating profit is a stop with no closed
+  // trade behind it; without it here, the phone would stay uncovered while the
+  // EA and the journal were walled.
+  const parsedBreach = dayResult.data?.reported_breach_at
+    ? new Date(dayResult.data.reported_breach_at as string)
+    : null
+  const reportedBreachAt =
+    parsedBreach && !Number.isNaN(parsedBreach.getTime()) ? parsedBreach : null
 
   const state = computeDayState({ rules, trades, now })
   const { active } = computeDayLock({
@@ -322,22 +352,62 @@ export async function notifyDailyStop(userId: string, now: Date = new Date()): P
     mode,
     state,
     trades,
-    overrideAt: dayResult.data?.override_at
-      ? new Date(dayResult.data.override_at as string)
-      : null,
+    overrideAt,
+    reportedBreachAt,
     now,
   })
   if (!active) return false
 
-  return pushOnce(userId, 'daily_stop', state.dayKey, {
+  // Keyed on the day *and* the stop it belongs to. The day alone made the
+  // re-lock after a lift a duplicate: the journal wall and the EA both engaged
+  // again while the phone, still uncovered by the lift, heard nothing until the
+  // day rolled over. A lift starts a fresh budget, so the stop that comes from
+  // losing it is a new event.
+  const stopKey = `${state.dayKey}:${overrideAt ? overrideAt.toISOString() : 'open'}`
+
+  return pushOnce(userId, 'daily_stop', stopKey, {
     silent: true,
     data: {
       kind: 'mt5_lock',
       active: '1',
       until: state.dayEnd,
       day: state.dayKey,
+      // The phone covers either way; it is the gate that decides whether an
+      // override is offered, and that needs the mode.
+      mode,
     },
   })
+}
+
+/**
+ * The daily stop, for accounts no terminal can reach.
+ *
+ * `/api/sync` sends the cover the moment a close lands, which covers every
+ * account with an EA or a supervisor session. A trade typed into the journal by
+ * hand reaches no hook, and a phone whose app is closed cannot poll — so a stop
+ * reached that way used to arrive at nobody. This sweep is the backstop: bounded,
+ * once-only through `push_events`, and safe to run as often as the schedule wants.
+ */
+export async function sweepDailyStops(maxUsers = 200): Promise<number> {
+  const admin = getAdminClient()
+  const { data, error } = await admin
+    .from('playbooks')
+    .select('user_id')
+    .neq('lock_mode', 'off')
+    // A mode with no rule behind it can never lock, so there is nothing to send.
+    .or('daily_loss_limit.gt.0,max_trades_per_day.gt.0')
+    .limit(maxUsers)
+
+  if (error) {
+    logEvent('warn', 'push_events.daily_stop_sweep', { error: error.message })
+    return 0
+  }
+
+  let sent = 0
+  for (const row of data ?? []) {
+    if (typeof row.user_id === 'string' && (await notifyDailyStop(row.user_id))) sent += 1
+  }
+  return sent
 }
 
 /**
@@ -347,6 +417,35 @@ export async function notifyDailyStop(userId: string, now: Date = new Date()): P
  * uncover MetaTrader on a phone that was told to cover it, and `silent` for the
  * same reason — there is no banner to show, only an instruction to carry out.
  */
+/**
+ * Age out the two tables that only ever grow.
+ *
+ * `rate_limits` keeps a counter per key whose window has ended, and `push_events`
+ * keeps a dedupe row per send. Neither is a security hole; both are index bloat on
+ * the tables the lock path touches on every poll. A day is enough for a limit
+ * window, and a week is more than a push key ever needs: a stop's key is the day
+ * plus the lift it followed, so nothing older than today can be matched again.
+ */
+export async function purgeOldState(
+  now: Date = new Date()
+): Promise<{ rateLimits: number; pushEvents: number }> {
+  const admin = getAdminClient()
+  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString()
+  const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString()
+
+  const limits = await admin.from('rate_limits').delete({ count: 'exact' }).lt('reset_at', dayAgo)
+  if (limits.error) {
+    logEvent('warn', 'push_events.purge_rate_limits', { error: limits.error.message })
+  }
+
+  const events = await admin.from('push_events').delete({ count: 'exact' }).lt('created_at', weekAgo)
+  if (events.error) {
+    logEvent('warn', 'push_events.purge_push_events', { error: events.error.message })
+  }
+
+  return { rateLimits: limits.count ?? 0, pushEvents: events.count ?? 0 }
+}
+
 export async function notifyFreezerRelease(userId: string, dayKey: string): Promise<boolean> {
   return pushOnce(userId, 'daily_stop_release', dayKey, {
     silent: true,

@@ -38,7 +38,6 @@ import type { AccountState } from '@/lib/subscription'
 export const dynamic = 'force-dynamic'
 
 const PLAYBOOK_COLUMNS = 'daily_loss_limit, max_trades_per_day, lock_mode'
-const TRADE_COLUMNS = 'id, pnl, close_time, open_time, created_at, tags'
 
 interface Loaded {
   state: DayState
@@ -50,6 +49,8 @@ interface Loaded {
   missing: boolean
   /** Every trade that belongs to today, by any of its three clocks. */
   trades: TradeForDay[]
+  /** When a terminal measured realized + floating at the budget, if it did. */
+  reportedBreachAt: Date | null
   now: Date
 }
 
@@ -87,10 +88,12 @@ async function load(userId: string, now: Date): Promise<Loaded> {
   // timezone is read — a UTC-keyed first attempt would look correct for most
   // traders and silently use the wrong day for everyone else.
   const [trades, dayResult] = await Promise.all([
-    loadDayTrades(userId, bounds, TRADE_COLUMNS),
+    loadDayTrades(userId, bounds),
     admin
       .from('trading_days')
-      .select('debrief_followed, debrief_valid, debrief_note, override_reason, override_at')
+      .select(
+        'debrief_followed, debrief_valid, debrief_note, override_reason, override_at, reported_breach_at'
+      )
       .eq('user_id', userId)
       .eq('day_key', bounds.key)
       .maybeSingle(),
@@ -115,6 +118,10 @@ async function load(userId: string, now: Date): Promise<Loaded> {
       }
     : null
 
+  const parsedBreach = dayRow?.reported_breach_at
+    ? new Date(dayRow.reported_breach_at as string)
+    : null
+
   return {
     state,
     rules,
@@ -124,6 +131,7 @@ async function load(userId: string, now: Date): Promise<Loaded> {
     override,
     missing,
     trades,
+    reportedBreachAt: parsedBreach && !Number.isNaN(parsedBreach.getTime()) ? parsedBreach : null,
     now,
   }
 }
@@ -142,6 +150,9 @@ function toResponse(loaded: Loaded): DayStateResponse {
     state: loaded.state,
     trades: loaded.trades,
     overrideAt: overrideInstant(loaded.override),
+    // An open position past the budget is a stop with no closed trade behind it;
+    // only the terminal can see it, and this is where it is honoured.
+    reportedBreachAt: loaded.reportedBreachAt,
     now: loaded.now,
   })
   return {

@@ -5533,6 +5533,8 @@ class SoftLockTests(unittest.TestCase):
         self.addCleanup(setattr, sup.requests, "get", sup.requests.get)
         self.addCleanup(setattr, sup, "ENFORCE_LOCK", sup.ENFORCE_LOCK)
         self.addCleanup(setattr, sup, "_lock_checked_at", sup._lock_checked_at)
+        self.addCleanup(setattr, sup, "_last_lock", sup._last_lock)
+        sup._last_lock = {}
         saved_orders = getattr(sup.mt5, "orders_get", None)
         saved_send = getattr(sup.mt5, "order_send", None)
         self.addCleanup(lambda: setattr(sup.mt5, "orders_get", saved_orders))
@@ -5576,6 +5578,123 @@ class SoftLockTests(unittest.TestCase):
         self.lock_body = {"locked": False, "mode": "soft", "reason": "Inside the limits."}
         self.orders = [self.order(31, 2)]
 
+        self.assertEqual(sup.enforce_lock(self.row()), 0)
+        self.assertEqual(self.cancelled, [])
+
+    def floating(self, *values):
+        """The positions the terminal would report, as profit + swap."""
+        positions = [types.SimpleNamespace(profit=p, swap=0.0) for p in values]
+        saved = getattr(sup.mt5, "positions_get", None)
+        self.addCleanup(lambda: setattr(sup.mt5, "positions_get", saved))
+        sup.mt5.positions_get = lambda *args, **kwargs: positions
+
+    def posting(self, answer):
+        """Record breach reports and answer like the route does."""
+        posted = []
+        saved = sup.requests.post
+        self.addCleanup(lambda: setattr(sup.requests, "post", saved))
+        sup.requests.post = lambda url, **kwargs: (
+            posted.append(kwargs.get("json")),
+            FakeResponse(200, answer),
+        )[1]
+        return posted
+
+    def test_reports_a_floating_loss_past_the_budget_then_cancels(self):
+        # The day is not over by closed trades, but the open position is past
+        # the budget: only this host can see that, so it says so and holds.
+        self.lock_body = {
+            "locked": False,
+            "mode": "soft",
+            "state": {"lossLimit": 200, "realizedPnl": -50},
+        }
+        self.floating(-180)
+        self.orders = [self.order(51, 2)]
+        posted = self.posting({"locked": True, "mode": "soft", "reason": "past budget"})
+
+        self.assertEqual(sup.enforce_lock(self.row()), 1)
+        self.assertEqual(posted, [{"userId": "u-lock", "floating": -180}])
+
+    def test_says_nothing_while_the_combined_number_is_inside_the_budget(self):
+        self.lock_body = {
+            "locked": False,
+            "mode": "soft",
+            "state": {"lossLimit": 200, "realizedPnl": -50},
+        }
+        self.floating(-20)
+        self.orders = [self.order(52, 2)]
+        posted = self.posting({"locked": True, "mode": "soft"})
+
+        self.assertEqual(sup.enforce_lock(self.row()), 0)
+        self.assertEqual(posted, [])
+        self.assertEqual(self.cancelled, [])
+
+    def test_a_terminal_that_cannot_report_positions_is_not_a_breach(self):
+        # A dead IPC pipe says nothing about the account, so it must not be read
+        # as "flat" and must not be read as "past the budget" either.
+        self.lock_body = {
+            "locked": False,
+            "mode": "soft",
+            "state": {"lossLimit": 200, "realizedPnl": -50},
+        }
+        saved = getattr(sup.mt5, "positions_get", None)
+        self.addCleanup(lambda: setattr(sup.mt5, "positions_get", saved))
+        sup.mt5.positions_get = lambda *args, **kwargs: None
+        posted = self.posting({"locked": True, "mode": "soft"})
+
+        self.assertEqual(sup.enforce_lock(self.row()), 0)
+        self.assertEqual(posted, [])
+
+    def refusing_after(self, first, status):
+        """Answer `first` once, then `status` for every later poll."""
+        seen = []
+
+        def get(url, **kwargs):
+            seen.append(1)
+            return first if len(seen) == 1 else FakeResponse(status, {})
+
+        sup.requests.get = get
+
+    def test_a_rotated_token_does_not_unlock_a_stopped_account(self):
+        # The account is locked; then the host's token is rotated and every poll
+        # answers 401. That used to read as "unlocked" and cancel nothing.
+        self.refusing_after(
+            FakeResponse(
+                200,
+                {"locked": True, "mode": "hard", "until": "2999-01-01T00:00:00Z"},
+            ),
+            401,
+        )
+        self.orders = [self.order(61, 2)]
+
+        self.assertEqual(sup.enforce_lock(self.row()), 1)
+        sup._lock_checked_at = {}
+        self.assertEqual(sup.enforce_lock(self.row()), 1)
+
+    def test_a_refusal_with_no_locked_answer_still_fails_open(self):
+        # Nothing was ever locked, so a refused token must not invent one.
+        self.refusing_after(FakeResponse(401, {}), 401)
+        self.orders = [self.order(62, 2)]
+
+        self.assertEqual(sup.enforce_lock(self.row()), 0)
+        self.assertEqual(self.cancelled, [])
+
+    def test_a_held_lock_ends_with_the_day_it_belongs_to(self):
+        self.refusing_after(
+            FakeResponse(
+                200,
+                {"locked": True, "mode": "hard", "until": "2000-01-01T00:00:00Z"},
+            ),
+            401,
+        )
+        self.orders = [self.order(63, 2)]
+
+        # The first poll is the day's last real answer: it locks and cancels.
+        self.assertEqual(sup.enforce_lock(self.row()), 1)
+        self.cancelled = []
+        sup._lock_checked_at = {}
+
+        # The next one is refused, and the day it belonged to is over, so the
+        # remembered lock is dropped rather than enforced forever.
         self.assertEqual(sup.enforce_lock(self.row()), 0)
         self.assertEqual(self.cancelled, [])
 
@@ -5830,7 +5949,10 @@ class MarkStatusWriteTests(unittest.TestCase):
         )
 
         self.assertTrue(sup.mark("u-12345678", "connected"))
-        self.assertEqual(calls[0][0][0], f"{sup.SUPABASE_URL}/rest/v1/broker_connections")
+        # The host reaches the database through the app's scoped endpoint now,
+        # not PostgREST with the service-role key.
+        self.assertEqual(calls[0][0][0], f"{sup.APP_URL}/api/supervisor/connections")
+        self.assertEqual(calls[0][1]["headers"]["Authorization"], f"Bearer {sup.SUPERVISOR_TOKEN}")
         self.assertEqual(
             calls[0][1]["params"],
             {

@@ -118,9 +118,21 @@ supervisor/.backfill/
 # MT5 compiler output
 mt5/compile.log
 
-# fleet runtime logs (per-slot worker output)
+# fleet runtime logs (per-slot worker output). The run log the fleet actually
+# writes is `_fleet-run.log`; the old `fleet-run.log` rule never matched it.
 supervisor/fleet-slot-*.log
-supervisor/fleet-run.log
+supervisor/*fleet-run.log
+
+# Fleet state that names accounts and brokers, and a terminal's own server
+# list: machine-local, so it must never enter the repo by way of `git add -A`.
+supervisor/slot-owners.json
+supervisor/servers.dat
+supervisor/supervisor.lock
+
+# Local scratch code dumps, and the packaged supervisor update built from
+# tracked sources
+scratch/
+mtlsync-update.zip
 
 # Firebase: downloaded client config, and the FCM service-account key (a secret)
 mobile_flutter/android/app/google-services.json

@@ -289,9 +289,9 @@ describe('covering MetaTrader from the server', () => {
     expect(state.sends).toEqual([])
   })
 
-  it('leaves a hard lock to the journal wall', async () => {
-    // A wall cannot cover an app that is not running, so there is nothing for
-    // the phone to do here.
+  it('covers the phone in hard mode too, and says which mode it is', async () => {
+    // Hard refuses the override soft allows; it does not leave MT5 usable on the
+    // phone. The wall cannot cover an app that is not running.
     softDay({ lock_mode: 'hard' })
     // A hard lock needs the Pro tools that enforce it, or it degrades to soft.
     state.profileSingle = {
@@ -300,8 +300,9 @@ describe('covering MetaTrader from the server', () => {
       trial_ends_at: '2026-12-10T00:00:00Z',
     }
 
-    expect(await notifyDailyStop('u1', at)).toBe(false)
-    expect(state.sends).toEqual([])
+    expect(await notifyDailyStop('u1', at)).toBe(true)
+    expect(state.sends).toHaveLength(1)
+    expect(state.sends[0].data).toMatchObject({ kind: 'mt5_lock', active: '1', mode: 'hard' })
   })
 
   it('covers once for the day, not once per synced trade', async () => {
@@ -335,6 +336,24 @@ describe('covering MetaTrader from the server', () => {
 
     expect(await notifyDailyStop('u1', at)).toBe(true)
     expect(state.sends).toHaveLength(1)
+  })
+
+  it('re-covers after a lift whose grace run went too, in the order the phone sees it', async () => {
+    softDay()
+    // The day ends while the phone sits in MetaTrader.
+    expect(await notifyDailyStop('u1', at)).toBe(true)
+    // The trader writes the lift in the journal, which uncovers the phone.
+    expect(await notifyFreezerRelease('u1', '2026-11-28')).toBe(true)
+
+    // The fresh budget goes too, so the stop is back on for the rest of the day.
+    state.dayRow = { override_at: '2026-11-28T13:30:00Z' }
+    state.dayTrades = [
+      { id: 't1', pnl: -520, close_time: '2026-11-28T13:00:00Z' },
+      { id: 't2', pnl: -510, close_time: '2026-11-28T13:45:00Z' },
+    ]
+
+    expect(await notifyDailyStop('u1', new Date('2026-11-28T14:00:00Z'))).toBe(true)
+    expect(state.sends.at(-1)?.data).toMatchObject({ kind: 'mt5_lock', active: '1' })
   })
 
   it('does not fail the caller when the rules cannot be read', async () => {

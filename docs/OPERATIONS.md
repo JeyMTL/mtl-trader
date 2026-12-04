@@ -257,9 +257,11 @@ supervisor on our own Windows hosts logs in and streams closed trades to
 * **Running it:** `supervisor/mt5_supervisor.py` on a Windows host with MT5
   installed, with `shared/mt5-brokers.json` copied beside it as
   `mt5-brokers.json` so old rows get the same server spelling as the app. It
-  needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
-  `SYNC_CREDENTIAL_KEY` (the same value as the app) and `SYNC_SUPERVISOR_TOKEN`
-  (which `/api/sync` accepts in place of a customer's agent token). It logs in
+  needs `SYNC_CREDENTIAL_KEY` (the same value as the app) and
+  `SYNC_SUPERVISOR_TOKEN` (which `/api/sync` accepts in place of a customer's
+  agent token). It does not need, and must not have, the Supabase service-role
+  key: its database access is `/api/supervisor/connections` and
+  `/api/supervisor/trades`, scoped to one table each. It logs in
   sequentially — one terminal, one account at a time — so 40 connections cost a
   few seconds each per cycle rather than 40 terminals. `--once` runs a single
   pass, which is what a scheduled task should call.

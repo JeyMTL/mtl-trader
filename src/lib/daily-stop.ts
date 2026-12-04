@@ -270,12 +270,30 @@ export function computeDayLock(options: {
   state: DayState
   trades: TradeForDay[]
   overrideAt?: Date | null
+  /**
+   * When a terminal measured realized + floating at the budget. A day can be
+   * over before anything is closed, and the server cannot see an open position,
+   * so this is the one stop that cannot be recomputed from trades.
+   */
+  reportedBreachAt?: Date | null
   now?: Date
 }): { active: boolean; resumed: DayState | null } {
   if (options.mode === 'off') return { active: false, resumed: null }
   const overrideAt = options.overrideAt ?? null
+  const reportedBreachAt =
+    options.reportedBreachAt && !Number.isNaN(options.reportedBreachAt.getTime())
+      ? options.reportedBreachAt
+      : null
+
   if (!overrideAt || Number.isNaN(overrideAt.getTime())) {
-    return { active: options.state.breached, resumed: null }
+    return { active: options.state.breached || reportedBreachAt !== null, resumed: null }
+  }
+
+  // A breach reported after the lift is the fresh budget being lost: the same
+  // rule the resumed state applies to closed trades, for the one case that has
+  // no closed trade to look at yet.
+  if (reportedBreachAt && reportedBreachAt >= overrideAt) {
+    return { active: true, resumed: null }
   }
   const resumed = computeDayState({
     rules: options.rules,
@@ -286,6 +304,62 @@ export function computeDayLock(options: {
     now: options.now,
   })
   return { active: resumed.breached, resumed }
+}
+
+const LOCK_RANK: Record<LockMode, number> = { off: 0, soft: 1, hard: 2 }
+
+/**
+ * Whether a change to the rules is allowed right now.
+ *
+ * The rule creates the lock, so editing the rule is a way to end the lock. Only
+ * loosening is refused, and only while the day is actually stopped: tightening a
+ * limit mid-stop is the behaviour a trader who just lost money should get.
+ *
+ * `soft` is refused too, not just `hard`. A soft stop is lifted by the override,
+ * which is recorded once a day; raising the limit instead would end the same
+ * stop without leaving a reason behind.
+ */
+export function evaluateSettingsChange(options: {
+  current: { rules: DailyStopRules; mode: LockMode }
+  proposed: { limit: number; maxTrades: number; mode: LockMode; timeZone?: string | null }
+  state: DayState
+  trades: TradeForDay[]
+  overrideAt?: Date | null
+  now?: Date
+}): { allowed: boolean; message?: string } {
+  const { active } = computeDayLock({
+    rules: options.current.rules,
+    mode: options.current.mode,
+    state: options.state,
+    trades: options.trades,
+    overrideAt: options.overrideAt ?? null,
+    now: options.now,
+  })
+  if (!active) return { allowed: true }
+
+  const hard = options.current.mode === 'hard'
+  const loosens = (): string | null => {
+    if (options.proposed.limit > options.current.rules.limit) return 'loss budget'
+    if (options.proposed.maxTrades > options.current.rules.maxTrades) return 'trade cap'
+    if (LOCK_RANK[options.proposed.mode] < LOCK_RANK[options.current.mode]) return 'lock mode'
+    if (
+      options.proposed.timeZone != null &&
+      normalizeTimeZone(options.proposed.timeZone) !== options.current.rules.timeZone
+    ) {
+      return 'time zone'
+    }
+    return null
+  }
+
+  const what = loosens()
+  if (!what) return { allowed: true }
+
+  return {
+    allowed: false,
+    message: hard
+      ? `Today's hard stop holds until the day ends, so the ${what} cannot change now. It can be edited tomorrow.`
+      : `Today's stop is active, so the ${what} cannot be loosened now. Lift the stop with the recorded override first.`,
+  }
 }
 
 /**

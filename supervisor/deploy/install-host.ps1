@@ -44,11 +44,12 @@ if (-not (Test-Path -LiteralPath (Join-Path $Source 'mt5_supervisor.py'))) {
 }
 $EnvPath = Join-Path $Root '.env'
 $fleetRoot = 'C:\MT5-Fleet'
-$secretKeys = @('SUPABASE_SERVICE_ROLE_KEY', 'SYNC_CREDENTIAL_KEY', 'SYNC_SUPERVISOR_TOKEN')
+# Two, not three: the service-role key is no longer used on this host (S-6).
+$secretKeys = @('SYNC_CREDENTIAL_KEY', 'SYNC_SUPERVISOR_TOKEN')
 
 function Format-Env([hashtable]$Map) {
     $order = @(
-        'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SYNC_CREDENTIAL_KEY', 'SYNC_SUPERVISOR_TOKEN',
+        'SUPABASE_URL', 'SYNC_CREDENTIAL_KEY', 'SYNC_SUPERVISOR_TOKEN',
         'APP_URL', 'MT5_PATH', 'MT5_PATHS', 'MT5_PORTABLE', 'MT5_FLEET_DIRS', 'FLEET_SIZE',
         'WATCH_SECONDS', 'LOCK_POLL_SECONDS', 'ENFORCE_LOCK', 'BACKFILL_DAYS'
     )

@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server'
 import { hasValidBearer } from '@/lib/auth-guards'
 import { apiError } from '@/lib/log'
-import { notifySessionStarting, notifyTrialEnding, sweepPropBreaches } from '@/lib/push-events'
+import {
+  notifySessionStarting,
+  notifyTrialEnding,
+  purgeOldState,
+  sweepDailyStops,
+  sweepPropBreaches,
+} from '@/lib/push-events'
 
 /**
  * The scheduled half of the notification work.
@@ -35,8 +41,22 @@ export async function GET(req: Request) {
     // at 14:00 gets no push from here. The supervisor calls the same function
     // every cycle; this is the backstop for accounts with no terminal attached.
     const sessions = await notifySessionStarting()
+    // The daily stop for accounts no terminal can reach: a trade typed in by hand
+    // sends no push, and a phone whose app is closed cannot poll. Once-only via
+    // `push_events`, so a daily run costs one pass per configured account.
+    const stops = await sweepDailyStops()
+    // And the two tables that only grow: ended rate-limit windows and push dedupe
+    // rows older than any key that could still match.
+    const purged = await purgeOldState()
 
-    return NextResponse.json({ ok: true, trials, breaches, sessions })
+    return NextResponse.json({
+      ok: true,
+      trials,
+      breaches,
+      sessions,
+      stops,
+      purged,
+    })
   } catch (error: unknown) {
     return apiError('cron.notify', error, 500, 'The notification sweep failed.')
   }

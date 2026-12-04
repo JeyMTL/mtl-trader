@@ -54,10 +54,16 @@ Elevated PowerShell:
 powershell -ExecutionPolicy Bypass -File C:\MTL\supervisor\setup_vps.ps1
 ```
 
-It prompts for `SUPABASE_SERVICE_ROLE_KEY`, `SYNC_CREDENTIAL_KEY` and
-`SYNC_SUPERVISOR_TOKEN` — the same three values Vercel holds, and the two sync
-secrets must match the web app byte for byte. It writes `C:\MTLSync\.env` and a
-dry run at the end.
+It prompts for `SYNC_CREDENTIAL_KEY` and `SYNC_SUPERVISOR_TOKEN` — the same two
+values Vercel holds, and they must match the web app byte for byte. It writes
+`C:\MTLSync\.env` and a dry run at the end.
+
+It does **not** ask for `SUPABASE_SERVICE_ROLE_KEY`, and the host must not have
+one: the supervisor reaches the database only through
+`/api/supervisor/connections` and `/api/supervisor/trades`, which are scoped to one
+table each and accept its own token. The service key is the one secret that would
+reach every customer's rows from a machine that runs third-party terminal
+binaries.
 
 ## 4. Make the terminal portable
 
@@ -288,7 +294,7 @@ a journaled trade — but it does throw away the only copy of four things:
 
 | Keep | Why |
 | --- | --- |
-| `C:\MTLSync\.env` | `SYNC_CREDENTIAL_KEY` decrypts every saved account password. Lose it and all 30 customers must type their password again. `SUPABASE_SERVICE_ROLE_KEY` and `SYNC_SUPERVISOR_TOKEN` are the other two. |
+| `C:\MTLSync\.env` | `SYNC_CREDENTIAL_KEY` decrypts every saved account password. Lose it and all 30 customers must type their password again. `SYNC_SUPERVISOR_TOKEN` is the other one; there is no service-role key on this host. |
 | `C:\MTLSync\mt5-brokers.json` | comes in the update zip; the supervisor needs it to spell broker servers correctly |
 | the update zip's `servers.dat` | MetaQuotes' server list, so a bare terminal can resolve a broker without a download |
 | `.backfill` markers | only progress, not data. Deleting them restarts the read, which is what a wipe wants anyway. |
@@ -326,9 +332,9 @@ pasted by hand), installs Python and MT5 if absent, prepares the slots, points
 `(set, hidden)`, which is the safe way to check a box before it is wiped.
 
 `-RotateSecrets` asks again for the supervisor token and the credential key only,
-which is what a value that appeared in a log needs. `-RotateServiceKey` adds
-`SUPABASE_SERVICE_ROLE_KEY` to that list; it is separate because replacing it
-also means creating a key in the Supabase dashboard and revoking the old one.
+which is what a value that appeared in a log needs. `-RotateServiceKey` remains for
+an upgrade path — a host that still carries a service key can have it removed with
+`-RotateServiceKey`, and the new value is never written back.
 
 ### Or let the script do the whole thing
 
