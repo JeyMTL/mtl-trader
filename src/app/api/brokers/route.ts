@@ -22,11 +22,19 @@ export async function GET(req: Request) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { searchParams } = new URL(req.url)
-    // Bounded inputs: the query is a search term, not a payload.
+    // Bounded inputs: the query is a search term, not a payload. The default is
+    // the whole directory, which is what "returns every broker" means — a fixed
+    // default of 100 silently dropped the last entries once the catalog passed
+    // 100, and only on this endpoint, not in the web picker that imports the
+    // module directly. The ceiling keeps a client from asking for an unbounded
+    // list while leaving room for the catalog to grow.
     const query = (searchParams.get('q') ?? '').slice(0, 60)
     const limit = Math.min(
-      Math.max(Number.parseInt(searchParams.get('limit') ?? '', 10) || 100, 1),
-      100
+      Math.max(
+        Number.parseInt(searchParams.get('limit') ?? '', 10) || MT5_BROKERS.length,
+        1
+      ),
+      250
     )
 
     const brokers = searchMt5Brokers(query, limit)

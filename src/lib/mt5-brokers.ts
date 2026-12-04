@@ -211,6 +211,19 @@ export const MT5_BROKERS: Mt5Broker[] = [
   { name: 'Purple Trading', servers: ['PurpleTrading-Live', 'PurpleTrading-Demo'] },
   { name: 'CFI', aliases: ['CFI Financial'], servers: ['CFI-Live', 'CFI-Demo'] },
   { name: 'easyMarkets', servers: ['easyMarkets-Live', 'easyMarkets-Demo'] },
+  // Prop firms, appended in the order the supervisor's catalog carries them.
+  // They were added to `shared/mt5-brokers.json` when the terminal started
+  // learning server names, and this list has to stay byte-for-byte in step with
+  // it: a broker the supervisor can correct but the picker cannot offer is a
+  // customer typing a server name by hand.
+  { name: 'AudaCity Capital', aliases: ['Audacity Capital', 'Audacity'], servers: ['AudaCityGlobal-Live'] },
+  { name: 'Atlas Funded', aliases: ['AtlasFunded'], servers: ['AtlasFunded-Server'] },
+  { name: 'BrightFunded', servers: ['BrightFunded-Server'] },
+  { name: 'City Traders Imperium', aliases: ['CityTradersImperium', 'CTI'], servers: ['CityTradersImperium-Real'] },
+  { name: 'Crypto Fund Trader', aliases: ['CryptoFundTrader', 'CFT'], servers: ['RLCrates-Live'] },
+  { name: 'E8 Markets', aliases: ['E8Markets', 'E8'], servers: ['E8Markets-Server'] },
+  { name: 'Finotive Funding', aliases: ['Finotive', 'Finotive Markets'], servers: ['FinotiveMarkets-Live'] },
+  { name: 'Funding Traders', aliases: ['FundingTraders'], servers: ['FundingTradersGroup-Server'] },
 ]
 
 /**

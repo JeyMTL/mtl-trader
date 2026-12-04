@@ -12,7 +12,10 @@ import {
 
 describe('MT5 broker directory', () => {
   it('lists every broker alphabetically for an empty query', () => {
-    const all = searchMt5Brokers('', 100)
+    // The limit is the directory's own size on purpose: the assertion is about
+    // ordering the whole catalog, and a literal cap silently stopped covering
+    // the list once it grew past it.
+    const all = searchMt5Brokers('', MT5_BROKERS.length)
     expect(all).toHaveLength(MT5_BROKERS.length)
     const names = all.map((broker) => broker.name)
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)))
