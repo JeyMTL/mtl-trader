@@ -145,7 +145,9 @@ allow days. Leave the production track alone until it passes.
 
 `1` (old internal 1.0.0), `2` (1.0.1, had the photo permission), `3` (1.0.2,
 discarded draft), `4` (1.0.3), `5` (1.0.4, the Play-billing build — uploaded and
-rolled out to Alpha 4 Nov 2026). The next code after it is `6`.
+rolled out to Alpha 4 Nov 2026), `6`–`17` (through the 1.0.15 release), `18`
+(1.0.16, refused on upload 4 Dec 2026 with *Version code 18 has already been
+used*). The next code after it is `19`, which is what `pubspec.yaml` now carries.
 
 Play never re-releases a version code, *including* codes from drafts that were
 discarded before rollout. Do not upload the same AAB twice and do not discard a
@@ -188,7 +190,7 @@ unzip -p build/app/outputs/bundle/release/app-release.aab base/manifest/AndroidM
 
 **The 1.0.4+5 bundle passed all three on 4 Nov 2026:** `versionCode="5"`,
 `versionName="1.0.4"`, `READ_MEDIA` count `0`, and `keytool -printcert -jarfile`
-reports `CN=MTL Ledger, O=MTL Ledger, L=Nairobi, C=KE`, SHA384withRSA — the
+reports `CN=MTL Trader, O=MTL Trader, L=Nairobi, C=KE`, SHA384withRSA — the
 release key, not the debug fallback. The app now sells every subscription through
 Google Play in all builds, so `--dart-define=PLAY_BUILD=true` is optional: it is
 harmless if your build line already passes it, but nothing reads it any more.

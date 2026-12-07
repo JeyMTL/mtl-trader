@@ -875,6 +875,7 @@
   "balanceFailed": "Kunne ikke lagre saldoen: {error}",
   "lockMt5Title": "MT5-lås",
   "lockMt5Body": "Dekker MetaTrader 5 på denne telefonen når stoppen utløses.",
+  "lockMt5PhoneOnly": "MT5-låsen støttes bare på denne telefonen: på nettet kan du sette grensen og lukke journalen, men ikke dekke MetaTrader 5.",
   "lockMt5Ready": "Klar — begge tillatelsene er gitt.",
   "lockMt5NeedsA11y": "Tilgjengelighetstjenesten er ikke tillatt ennå",
   "lockMt5NeedsOverlay": "Vise over andre apper er ikke tillatt ennå",

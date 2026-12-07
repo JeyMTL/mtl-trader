@@ -654,6 +654,20 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
                     ],
                   ),
           ),
+        // Where the lock acts, said on the screen that switches it on: the
+        // phone covers MetaTrader 5 here, the web only closes the journal. The
+        // web's daily stop card carries the same sentence.
+        Padding(
+          padding: const EdgeInsets.only(top: 6, left: 24),
+          child: Text(
+            _l10n.lockMt5PhoneOnly,
+            style: TextStyle(
+              color: AppColors.faint,
+              fontSize: 10.5,
+              height: 1.35,
+            ),
+          ),
+        ),
       ],
     );
   }

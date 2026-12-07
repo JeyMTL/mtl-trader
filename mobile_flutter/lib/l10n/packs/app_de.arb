@@ -875,6 +875,7 @@
   "balanceFailed": "Der Kontostand konnte nicht gespeichert werden: {error}",
   "lockMt5Title": "MT5-Sperre",
   "lockMt5Body": "Verdeckt MetaTrader 5 auf diesem Telefon, wenn der Stopp auslöst.",
+  "lockMt5PhoneOnly": "Die MT5-Sperre wird nur auf diesem Telefon unterstützt: Im Web lässt sich das Limit setzen und das Journal schließen, aber MetaTrader 5 nicht abdecken.",
   "lockMt5Ready": "Bereit — beide Berechtigungen erteilt.",
   "lockMt5NeedsA11y": "Bedienungshilfe noch nicht erlaubt",
   "lockMt5NeedsOverlay": "Über anderen Apps anzeigen noch nicht erlaubt",

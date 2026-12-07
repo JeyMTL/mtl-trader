@@ -875,6 +875,7 @@
   "balanceFailed": "Saldot ei õnnestunud salvestada: {error}",
   "lockMt5Title": "MT5 lukk",
   "lockMt5Body": "Katab MetaTrader 5 sellel telefonil, kui stopp rakendub.",
+  "lockMt5PhoneOnly": "MT5 lukk on toetatud ainult selles telefonis: veeb määrab limiidi ja sulgeb päeviku, kuid ei saa MetaTrader 5 katta.",
   "lockMt5Ready": "Valmis — mõlemad load antud.",
   "lockMt5NeedsA11y": "Juurdepääsuteenus pole veel lubatud",
   "lockMt5NeedsOverlay": "Kuvamine teiste rakenduste kohal pole veel lubatud",

@@ -875,6 +875,7 @@
   "balanceFailed": "Impossible de sauvegarder le solde : {error}",
   "lockMt5Title": "Verrou MT5",
   "lockMt5Body": "Couvre MetaTrader 5 sur ce téléphone quand le stop se déclenche.",
+  "lockMt5PhoneOnly": "Le verrou MT5 est pris en charge uniquement sur ce téléphone : le web fixe le stop et ferme le journal, mais ne peut pas couvrir MetaTrader 5.",
   "lockMt5Ready": "Prêt — les deux autorisations sont accordées.",
   "lockMt5NeedsA11y": "Service d’accessibilité pas encore autorisé",
   "lockMt5NeedsOverlay": "Affichage par-dessus les autres applications pas encore autorisé",

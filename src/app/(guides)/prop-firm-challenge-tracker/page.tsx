@@ -41,7 +41,7 @@ const faq: FaqItem[] = [
   {
     question: 'Can it actually stop me trading?',
     answer:
-      'On Basic and Pro the daily stop guard runs inside MetaTrader 5 through the sync expert advisor. The soft lock clears resting orders and closes fills opened after your stop while the journal stays open; the hard lock, on Pro, closes the journal as well until the reset. It is a guard, not a guarantee — your firm’s own platform is still the final authority.',
+      'On Basic and Pro the daily stop guard runs inside MetaTrader 5 from the Android app, which is the only place the MT5 lock is supported. The soft lock clears resting orders and closes fills opened after your stop while the journal stays open; the hard lock, on Pro, closes the journal as well until the reset. It is a guard, not a guarantee — your firm’s own platform is still the final authority.',
   },
   {
     question: 'Is the prop firm tracker available on the free plan?',
@@ -168,7 +168,7 @@ export default function PropFirmTrackerPage() {
           <h2 className="text-2xl font-bold text-white">When the number is not enough: the daily stop</h2>
           <p className="mt-2 text-sm leading-relaxed text-gray-400">
             Knowing you are close to a breach and stopping are different skills. The daily stop guard runs
-            inside MetaTrader 5 through the sync expert advisor:
+            inside MetaTrader 5 from the Android app, the only place the MT5 lock is supported:
           </p>
           <ul className="mt-4 grid gap-2">
             <li className="flex gap-2 text-sm text-gray-300">
@@ -188,7 +188,8 @@ export default function PropFirmTrackerPage() {
           </ul>
           <p className="mt-4 text-xs leading-relaxed text-gray-500">
             Your firm’s platform enforces its own rules and is the final authority. The guard is a second
-            pair of hands, not a promise of compliance.
+            pair of hands, not a promise of compliance. The web sets the stop and closes the journal; it
+            cannot act inside a terminal.
           </p>
         </div>
       </section>

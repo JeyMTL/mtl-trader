@@ -875,6 +875,7 @@
   "balanceFailed": "Não foi possível salvar o saldo: {error}",
   "lockMt5Title": "Bloqueio do MT5",
   "lockMt5Body": "Cobre o MetaTrader 5 neste telemóvel quando o stop dispara.",
+  "lockMt5PhoneOnly": "O bloqueio do MT5 só é suportado neste telefone: na web define-se o limite e fecha-se o diário, mas não é possível cobrir o MetaTrader 5.",
   "lockMt5Ready": "Pronto — ambas as permissões concedidas.",
   "lockMt5NeedsA11y": "Serviço de acessibilidade ainda não permitido",
   "lockMt5NeedsOverlay": "Mostrar sobre outras apps ainda não permitido",

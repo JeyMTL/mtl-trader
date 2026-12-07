@@ -397,6 +397,10 @@ UI say it out loud:
   (`SystemClock.elapsedRealtime()`), so the cover is counted down by the monotonic
   clock rather than the device's wall clock. Moving the phone's date forward no
   longer lifts it (S-7); a reboot re-derives the remainder once.
+- The cover records the account and the mode it was written for, in the app and in
+  the push payload. A lift applies only for that account, a sign-out does not clear
+  it (S-10), and the journal's own "MT5 lock" switch does not take down a cover
+  whose stop is `hard` (S-11).
 
 ### 3.6 Trade ingest
 
@@ -456,9 +460,9 @@ prompts for MT5's WebRequest allow-list rather than permitting all URLs.
   `android.permission.BIND_ACCESSIBILITY_SERVICE`, which the platform requires; it
   reads the foreground package name from events it already receives and never
   window content. The other receivers are `exported="false"`.
-- The freeze is a pair of preferences (`active`, `until`, `message`) plus a
-  best-effort channel call; a missing platform bridge degrades to no cover instead
-  of breaking the journal.
+- The freeze is a set of preferences (`active`, `until`, `message`, plus the
+  `owner` account the cover belongs to) and a best-effort channel call; a missing
+  platform bridge degrades to no cover instead of breaking the journal.
 - Signing material and Firebase client config are ignored; release signing is
   described in `docs/ANDROID_RELEASE.md`.
 
@@ -498,6 +502,8 @@ prompts for MT5's WebRequest allow-list rather than permitting all URLs.
 | S-8 | Low | `rate_limits` and `push_events` were append-only with no purge, growing on the tables every lock poll touches. | `purgeOldState()` in the notify cron removes ended rate-limit windows (older than a day) and push keys older than a week. |
 | S-3 | Medium | Hard mode left the phone uncovered: `notifyDailyStop` returned unless the mode was `soft`, and the gate wrote the freezer only for `soft`, so the strictest mode was the weaker one on the surface most traders use. | Both modes push and cover now; the payload carries `mode`, and the gate treats the stop's `active` as the whole condition — which also fixed the case where a stop reported from floating profit had no breach in the closed-trade numbers. Tests: `push-events.test.ts` covers hard; `flutter analyze` clean. |
 | S-9 | High | Every surface measured the day from closed trades, so an open position running three times past the budget was invisible until it was closed — after the loss was real. | The EA and the supervisor measure `realized + floating` on each lock poll, enforce on the spot and POST `/api/ea/lock`; the server records `reported_breach_at` on the trading day, so the journal and the phone stop too. Tests: `floating-breach.test.ts`, plus three cases in `supervisor/test_supervisor.py`. |
+| S-10 | High | A phone cover was cleared by the journal rather than by the day: `DayLockGate` wrote `active: false` on `signedOut`, and the next poll of any other account wrote it again, so signing out — a button on the hard-lock wall itself — uncovered MetaTrader 5 within seconds. The cover was also stored with no owner, so one account's lift applied to another's day. | A cover now carries the account it was written for (in the app and in the `mt5_lock` payload) and is only lifted by that account, by an explicit lift (a recorded override, or the cover's own switch), or by its `until` passing. Sign-out leaves it in place, and the accessibility service uncovers MT5 at the day's end on its own (S-7). Tests: `mt5_freezer_push_test.dart`. |
+| S-11 | Medium | The in-app "MT5 lock" switch lifted an engaged cover unconditionally, so a trader stopped by a **hard** lock could uncover MT5 from the journal's settings — reachable whenever the wall is not up, which is every failed day-state read and the moment before the first one. The strictest mode was again the softer one on the phone (compare S-3). | The switch still records itself off — no new cover is written from then on, which is what its label promises — but it no longer lifts a cover whose stop is `hard`. The mode travels with the cover (`mt5.freeze.hard`), so the rule holds for a push-installed cover too; soft keeps the lift, since its release is a recorded reason and the switch is the cheaper form of it. Tests: `mt5_freezer_push_test.dart`. |
 
 ### 4.2 Deliberate limits
 
@@ -515,6 +521,20 @@ it is recorded here so the next reader does not mistake it for an oversight:
   the EA are unaffected.
 - **The supervisor acts only while a slot is open,** and its enforcement cancels
   resting orders rather than closing positions.
+- **The accessibility service and "Display over other apps" are the trader's to
+  revoke.** Both live in Android Settings, the owner of the phone can switch either
+  off at any moment, and no app can prevent that. The in-app disclosure says so,
+  which is also what Play's accessibility policy requires ("you stay in control").
+  A hard stop therefore ends on the phone the moment its owner revokes the service;
+  that is the floor of a client-side guard, not an oversight here. The journal's own
+  "MT5 lock" switch is deliberately *not* refused either — refusing it would break
+  that same disclosure and buy nothing while the Settings toggle is one tap away.
+  What the switch does not do is lift a hard cover (S-11).
+- **Force-stopping the app takes its service with it.** The cover disappears while
+  the service is dead and comes back when Android reconnects it. The preferences
+  behind it survive a force-stop and a sign-out (S-10) and the day's `until` still
+  bounds it, but the window while the service is down is real: on a phone the
+  trader owns, an overlay cannot outlive the process that draws it.
 
 
 ---

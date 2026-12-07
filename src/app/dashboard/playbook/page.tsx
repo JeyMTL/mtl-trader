@@ -445,9 +445,10 @@ export default function PlaybookPage() {
               reached, the chosen lock applies for the rest of the local day. In MT5 both modes
               do the same thing: the guard clears resting orders and closes any position opened
               after the stop. A soft lock leaves the journal open; a hard lock closes it until
-              the reset. Neither can stop a manual click at the broker — the EA is the closest a
-              desktop app can get. Measured in {timeZone.replace(/_/g, ' ')} time. Leave both at
-              0 to switch it off.
+              the reset. Neither can stop a manual click at the broker. The MT5 lock is supported
+              on the Android app only: this page sets the stop and closes the journal, but the
+              lock itself is applied on the phone. Measured in {timeZone.replace(/_/g, ' ')} time.
+              Leave both at 0 to switch it off.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
@@ -531,10 +532,10 @@ export default function PlaybookPage() {
               </div>
               {playbook.lockMode === 'hard' ? (
                 <p className="mt-2 text-[11px] leading-relaxed text-gray-500">
-                  Hard lock needs the MTLTraderSync EA attached to a chart with the same user id
-                  and token as the sync. Pending orders are deleted while locked, and new fills
-                  are closed immediately. A market order fills before any EA can see it, so the
-                  broker — not the app — remains the only true block.
+                  Hard lock is supported on the Android app only: the phone holds the lock, and it
+                  keeps holding after you sign out. Pending orders are deleted while
+                  locked, and new fills are closed immediately. A market order fills before the
+                  lock can see it, so the broker — not the app — remains the only true block.
                 </p>
               ) : null}
             </div>

@@ -884,6 +884,7 @@
   "chartSearchZone": "Cari bandar atau zon",
   "lockMt5Title": "Kunci MT5",
   "lockMt5Body": "Menutup MetaTrader 5 pada telefon ini apabila hentian berbunyi.",
+  "lockMt5PhoneOnly": "Kunci MT5 disokong pada telefon ini sahaja: web menetapkan had dan menutup jurnal, tetapi tidak dapat melindungi MetaTrader 5.",
   "lockMt5Ready": "Sedia — kedua-dua kebenaran diberikan.",
   "lockMt5NeedsA11y": "Perkhidmatan kebolehcapaian belum dibenarkan",
   "lockMt5NeedsOverlay": "Paparan di atas aplikasi lain belum dibenarkan",

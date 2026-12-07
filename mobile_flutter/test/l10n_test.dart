@@ -94,8 +94,44 @@ void main() {
       );
       expect(pack.lockMt5Ready, isNot(AppLocalizationsEn().lockMt5Ready));
       expect(pack.lockMt5NeedsA11y, isNot(AppLocalizationsEn().lockMt5NeedsA11y));
+      // The note that the lock is phone-only reaches a reader in every pack too,
+      // so it cannot ship as English inside a translated screen.
+      expect(
+        pack.lockMt5PhoneOnly,
+        isNot(AppLocalizationsEn().lockMt5PhoneOnly),
+        reason: '$code still shows the English phone-only note',
+      );
     }
     expect(publishedPack('fr')['lockMt5Allow'], 'Autoriser');
+  });
+
+  test('every plural branch survives translation', () {
+    // A plural nested inside another one — here `journalRescueBanner` — is
+    // valid ICU and renders, but it breaks the pack's placeholder validation
+    // and reads as untranslated, so the branch count is the check.
+    final english = jsonDecode(File('lib/l10n/app_en.arb').readAsStringSync())
+        as Map<String, dynamic>;
+    for (final key in <String>[
+      'winnersCount',
+      'monthTrades',
+      'journalRescueBanner',
+      'summaryMonthFoot',
+    ]) {
+      final branches = RegExp(r'=\d+|\b(?:zero|one|two|few|many|other)\b')
+          .allMatches(english[key] as String)
+          .length;
+      for (final code in LocaleController.languages.map((e) => e.code)) {
+        if (code == 'en') continue;
+        final translated = publishedPack(code)[key]!;
+        expect(
+          RegExp(r'=\d+|\b(?:zero|one|two|few|many|other)\b')
+              .allMatches(translated)
+              .length,
+          branches,
+          reason: '"$key" in $code has a different number of plural branches',
+        );
+      }
+    }
   });
 
   test('a message the pack leaves out falls back to English', () {

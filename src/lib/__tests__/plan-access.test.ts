@@ -62,10 +62,23 @@ const LAPSED_TRIAL: AccountState = {
 }
 
 describe('canUseFeature', () => {
-  it('lets a trial use every feature, including Pro-only ones', () => {
-    for (const feature of [...PRO_FEATURES, 'sync'] as const) {
+  it('lets a trial use every Pro tool', () => {
+    for (const feature of PRO_FEATURES) {
       expect(canUseFeature(TRIAL, feature)).toEqual({ allowed: true, reason: 'trial' })
     }
+  })
+
+  it('keeps MT5 autosync paid, so a trial cannot sync', () => {
+    // The one thing the trial does not open: autosync is what Basic is sold on
+    // and what costs a supervisor slot per account. The separate reason is what
+    // gives the refusal its "the trial does not include it" wording instead of
+    // "your paid period has ended".
+    expect(canUseFeature(TRIAL, 'sync')).toEqual({
+      allowed: false,
+      reason: 'trial_excluded',
+    })
+    expect(canUseFeature(paid('basic'), 'sync').allowed).toBe(true)
+    expect(canUseFeature(paid('pro'), 'sync').allowed).toBe(true)
   })
 
   it('lets Pro use everything', () => {

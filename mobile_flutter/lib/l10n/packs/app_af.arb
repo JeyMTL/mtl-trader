@@ -884,6 +884,7 @@
   "chartSearchZone": "Soek 'n stad of sone",
   "lockMt5Title": "MT5-slot",
   "lockMt5Body": "Bedek MetaTrader 5 op hierdie foon wanneer die stop vuur.",
+  "lockMt5PhoneOnly": "MT5-slot word net op hierdie foon ondersteun: die web stel die stop en sluit die joernaal, maar kan nie MetaTrader 5 bedek nie.",
   "lockMt5Ready": "Gereed — albei toestemmings toegestaan.",
   "lockMt5NeedsA11y": "Toeganklikheidsdiens nog nie toegelaat nie",
   "lockMt5NeedsOverlay": "Wys oor ander programme nog nie toegelaat nie",

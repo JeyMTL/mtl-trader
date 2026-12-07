@@ -372,6 +372,10 @@ export async function notifyDailyStop(userId: string, now: Date = new Date()): P
       active: '1',
       until: state.dayEnd,
       day: state.dayKey,
+      // The account the cover belongs to. The phone records it so the cover is
+      // not lifted by a different journal signing in on the same device after a
+      // sign-out, which is otherwise a one-tap way around a stop.
+      user: userId,
       // The phone covers either way; it is the gate that decides whether an
       // override is offered, and that needs the mode.
       mode,
@@ -449,7 +453,15 @@ export async function purgeOldState(
 export async function notifyFreezerRelease(userId: string, dayKey: string): Promise<boolean> {
   return pushOnce(userId, 'daily_stop_release', dayKey, {
     silent: true,
-    data: { kind: 'mt5_lock', active: '0', until: '', day: dayKey },
+    data: {
+      kind: 'mt5_lock',
+      active: '0',
+      until: '',
+      day: dayKey,
+      // Scoped like the cover it lifts, so a release for one account cannot
+      // uncover another account's day on the same phone.
+      user: userId,
+    },
   })
 }
 

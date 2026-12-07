@@ -429,7 +429,7 @@ describe('sync ingest', () => {
     expect(state.updates).toHaveLength(0)
   })
 
-  it('lets a live trial sync, because the trial is the Pro pitch', async () => {
+  it('refuses a live trial, because autosync is paid from the first day', async () => {
     state.account = {
       subscription_tier: 'free',
       subscription_status: 'trial',
@@ -440,8 +440,35 @@ describe('sync ingest', () => {
     }
 
     const res = await postSync({ trades: [closedTrade()] })
-    expect(res.status).toBe(200)
-    expect(state.upserted).toHaveLength(1)
+
+    expect(res.status).toBe(402)
+    const body = await res.json()
+    expect(body.code).toBe('upgrade_required')
+    // Not "your paid period has ended": nothing ended, the trial simply does
+    // not include autosync. The EA prints this in a terminal alert.
+    expect(body.error).toMatch(/trial/i)
+    expect(body.error).toMatch(/Basic/i)
+    expect(body.error).not.toMatch(/period has ended/i)
+    expect(state.upserted).toHaveLength(0)
+  })
+
+  it('refuses to hand a trial account a sync token', async () => {
+    state.account = {
+      subscription_tier: 'free',
+      subscription_status: 'trial',
+      trial_ends_at: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+      max_trades: -1,
+      current_period_end: null,
+      cancel_at_period_end: false,
+    }
+
+    const { GET } = await import('@/app/api/sync/route')
+    const res = await GET(new Request('http://localhost/api/sync?userId=u1'))
+    const body = await res.json()
+
+    expect(res.status).toBe(402)
+    expect(body.token).toBeUndefined()
+    expect(body.code).toBe('upgrade_required')
   })
 
   it('rejects a wrong token', async () => {
@@ -504,6 +531,26 @@ describe('broker connection', () => {
     delete process.env.SYNC_CREDENTIAL_KEY
     const res = await connect(valid)
     expect(res.status).toBe(503)
+    expect(state.connection).toBeNull()
+  })
+
+  it('refuses to take a trial account\'s broker password', async () => {
+    // The hosted path is the only sync a phone can use. Without this the
+    // supervisor would log in, upload, and be refused at `/api/sync` on every
+    // batch — after the customer had handed over a password for nothing.
+    state.account = {
+      subscription_tier: 'free',
+      subscription_status: 'trial',
+      trial_ends_at: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+      max_trades: -1,
+      current_period_end: null,
+      cancel_at_period_end: false,
+    }
+
+    const res = await connect(valid)
+
+    expect(res.status).toBe(402)
+    expect((await res.json()).code).toBe('upgrade_required')
     expect(state.connection).toBeNull()
   })
 

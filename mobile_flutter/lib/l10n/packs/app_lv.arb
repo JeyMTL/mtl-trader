@@ -875,6 +875,7 @@
   "balanceFailed": "Nevarēja saglabāt atlikumu: {error}",
   "lockMt5Title": "MT5 bloķēšana",
   "lockMt5Body": "Nosedz MetaTrader 5 šajā tālrunī, kad iedarbojas stops.",
+  "lockMt5PhoneOnly": "MT5 bloķēšana tiek atbalstīta tikai šajā telefonā: tīmeklī var iestatīt limitu un aizvērt žurnālu, bet nevar nosegt MetaTrader 5.",
   "lockMt5Ready": "Gatavs — abas atļaujas piešķirtas.",
   "lockMt5NeedsA11y": "Pieejamības pakalpojums vēl nav atļauts",
   "lockMt5NeedsOverlay": "Rādīšana virs citām lietotnēm vēl nav atļauta",

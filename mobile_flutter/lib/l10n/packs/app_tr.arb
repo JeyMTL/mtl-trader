@@ -875,6 +875,7 @@
   "balanceFailed": "Bakiye kaydedilemedi: {error}",
   "lockMt5Title": "MT5 kilidi",
   "lockMt5Body": "Stop devreye girdiğinde bu telefondaki MetaTrader 5’i kaplar.",
+  "lockMt5PhoneOnly": "MT5 kilidi yalnızca bu telefonda desteklenir: webde limit belirlenip günlük kapatılabilir, ancak MetaTrader 5 kapatılamaz.",
   "lockMt5Ready": "Hazır — iki izin de verildi.",
   "lockMt5NeedsA11y": "Erişilebilirlik hizmetine henüz izin verilmedi",
   "lockMt5NeedsOverlay": "Diğer uygulamaların üzerinde gösterme henüz izinli değil",

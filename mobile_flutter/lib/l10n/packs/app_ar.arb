@@ -875,6 +875,7 @@
   "balanceFailed": "لا يمكن حفظ الرصيد: {error}",
   "lockMt5Title": "قفل MT5",
   "lockMt5Body": "يغطي MetaTrader 5 على هذا الهاتف عند تفعيل الإيقاف.",
+  "lockMt5PhoneOnly": "قفل MT5 مدعوم على هذا الهاتف فقط: الويب يضبط الحد ويغلق السجل، لكنه لا يستطيع تغطية MetaTrader 5.",
   "lockMt5Ready": "جاهز — تم منح الإذنين.",
   "lockMt5NeedsA11y": "خدمة إمكانية الوصول غير مسموح بها بعد",
   "lockMt5NeedsOverlay": "العرض فوق التطبيقات الأخرى غير مسموح به بعد",

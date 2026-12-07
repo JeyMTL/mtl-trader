@@ -875,6 +875,7 @@
   "balanceFailed": "Nie można zapisać salda: {error}",
   "lockMt5Title": "Blokada MT5",
   "lockMt5Body": "Zasłania MetaTrader 5 na tym telefonie, gdy stop zadziała.",
+  "lockMt5PhoneOnly": "Blokada MT5 jest obsługiwana tylko na tym telefonie: w przeglądarce można ustawić limit i zamknąć dziennik, ale nie można zasłonić MetaTrader 5.",
   "lockMt5Ready": "Gotowe — oba uprawnienia przyznane.",
   "lockMt5NeedsA11y": "Usługa ułatwień dostępu nie jest jeszcze dozwolona",
   "lockMt5NeedsOverlay": "Wyświetlanie nad innymi aplikacjami nie jest jeszcze dozwolone",

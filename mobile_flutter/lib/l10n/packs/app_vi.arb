@@ -875,6 +875,7 @@
   "balanceFailed": "Không thể lưu số dư: {error}",
   "lockMt5Title": "Khóa MT5",
   "lockMt5Body": "Che MetaTrader 5 trên điện thoại này khi lệnh dừng kích hoạt.",
+  "lockMt5PhoneOnly": "Khóa MT5 chỉ được hỗ trợ trên điện thoại này: trên web có thể đặt giới hạn và đóng nhật ký, nhưng không thể che MetaTrader 5.",
   "lockMt5Ready": "Sẵn sàng — đã cấp cả hai quyền.",
   "lockMt5NeedsA11y": "Dịch vụ trợ năng chưa được cho phép",
   "lockMt5NeedsOverlay": "Hiển thị trên ứng dụng khác chưa được cho phép",

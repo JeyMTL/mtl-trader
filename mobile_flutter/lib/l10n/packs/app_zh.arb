@@ -875,6 +875,7 @@
   "balanceFailed": "无法保存余额：{error}",
   "lockMt5Title": "MT5 锁定",
   "lockMt5Body": "止损触发时覆盖此手机上的 MetaTrader 5。",
+  "lockMt5PhoneOnly": "MT5 锁定仅在此手机上受支持：网页可以设置限制并关闭日志，但无法遮盖 MetaTrader 5。",
   "lockMt5Ready": "已就绪 — 两项权限均已授予。",
   "lockMt5NeedsA11y": "辅助功能服务尚未允许",
   "lockMt5NeedsOverlay": "显示在其他应用上层尚未允许",

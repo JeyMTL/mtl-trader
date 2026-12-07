@@ -875,6 +875,7 @@
   "balanceFailed": "Tidak dapat menyimpan saldo: {error}",
   "lockMt5Title": "Kunci MT5",
   "lockMt5Body": "Menutupi MetaTrader 5 di ponsel ini saat stop aktif.",
+  "lockMt5PhoneOnly": "Kunci MT5 hanya didukung di ponsel ini: web menetapkan batas dan menutup jurnal, tetapi tidak dapat menutupi MetaTrader 5.",
   "lockMt5Ready": "Siap — kedua izin diberikan.",
   "lockMt5NeedsA11y": "Layanan aksesibilitas belum diizinkan",
   "lockMt5NeedsOverlay": "Tampilkan di atas aplikasi lain belum diizinkan",

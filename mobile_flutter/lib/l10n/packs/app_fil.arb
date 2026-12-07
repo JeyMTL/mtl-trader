@@ -884,6 +884,7 @@
   "chartSearchZone": "Maghanap ng lungsod o zone",
   "lockMt5Title": "MT5 lock",
   "lockMt5Body": "Sinasakop ang MetaTrader 5 sa phone na ito kapag tumunog ang stop.",
+  "lockMt5PhoneOnly": "Sinusuportahan ang MT5 lock sa teleponong ito lamang: sa web, naitatakda ang stop at nagsasara ang journal, ngunit hindi kayang takpan ang MetaTrader 5.",
   "lockMt5Ready": "Ready — ibinigay ang dalawang pahintulot.",
   "lockMt5NeedsA11y": "Hindi pa pinapayagan ang accessibility service",
   "lockMt5NeedsOverlay": "Hindi pa pinapayagan ang display over other apps",

@@ -43,7 +43,7 @@ const features = [
     icon: Shield,
     title: 'Daily-stop guard',
     description:
-      'Prop-firm limits plus a soft or hard daily stop enforced in your MT5 terminal.',
+      'Prop-firm limits plus a soft or hard daily stop enforced in your MT5 terminal, on the Android app.',
     tile: 'icon-tile-amber',
   },
   {
@@ -93,7 +93,7 @@ const workflow = [
   {
     step: '02',
     title: 'Guard',
-    description: 'Daily stop and prop-firm limits hold in the terminal.',
+    description: 'Daily stop and prop-firm limits hold in the terminal, from the Android app.',
     icon: Shield,
   },
   {
@@ -123,7 +123,7 @@ const faqs = [
   },
   {
     question: 'What do I get in the free trial?',
-    answer: `${TRIAL_DAYS} days of every Pro tool with no card required, including one AI review and one backtest a day. When the trial ends, the Free tier keeps 30 trades a month, the journal, the market view and the prop-firm simulator.`,
+    answer: `${TRIAL_DAYS} days of every Pro tool with no card required, including one AI review and one backtest a day. MT5 auto sync is the one thing the trial does not include — that starts with Basic — but you can import your whole history in the meantime. When the trial ends, the Free tier keeps 30 trades a month, the journal, the market view and the prop-firm simulator.`,
   },
   {
     question: 'Can I cancel a paid plan?',

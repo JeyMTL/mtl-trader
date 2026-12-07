@@ -875,6 +875,7 @@
   "balanceFailed": "Zostatok sa nepodarilo uložiť: {error}",
   "lockMt5Title": "Zámok MT5",
   "lockMt5Body": "Prekryje MetaTrader 5 na tomto telefóne, keď sa spustí stop.",
+  "lockMt5PhoneOnly": "Zámok MT5 je podporovaný iba na tomto telefóne: web nastaví stop a zavrie denník, ale nemôže prekryť MetaTrader 5.",
   "lockMt5Ready": "Pripravené — obe povolenia udelené.",
   "lockMt5NeedsA11y": "Služba dostupnosti zatiaľ nie je povolená",
   "lockMt5NeedsOverlay": "Zobrazenie nad inými aplikáciami zatiaľ nie je povolené",

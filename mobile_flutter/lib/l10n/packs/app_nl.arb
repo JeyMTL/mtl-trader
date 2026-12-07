@@ -875,6 +875,7 @@
   "balanceFailed": "Kan het saldo niet opslaan: {error}",
   "lockMt5Title": "MT5-vergrendeling",
   "lockMt5Body": "Bedekt MetaTrader 5 op deze telefoon wanneer de stop afgaat.",
+  "lockMt5PhoneOnly": "De MT5-vergrendeling werkt alleen op deze telefoon: op het web stel je het limiet in en sluit je het journaal, maar kun je MetaTrader 5 niet afdekken.",
   "lockMt5Ready": "Gereed — beide machtigingen verleend.",
   "lockMt5NeedsA11y": "Toegankelijkheidsservice nog niet toegestaan",
   "lockMt5NeedsOverlay": "Over andere apps weergeven nog niet toegestaan",

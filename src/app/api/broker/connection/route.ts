@@ -4,6 +4,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { apiError, apiWarn, logEvent } from '@/lib/log'
 import { readJsonBody } from '@/lib/request'
 import { canonicalServerName } from '@/lib/mt5-brokers'
+import { checkFeature, syncRefusalMessage } from '@/lib/plan-guard'
 import {
   credentialKeyConfigured,
   encryptCredential,
@@ -29,6 +30,13 @@ import {
  *
  * Nothing here ever returns the password, and the master password is rejected by
  * contract: only the investor password grants the read-only access this needs.
+ *
+ * Creating a connection is the paid half of autosync, so it is refused to an
+ * account whose plan does not cover syncing — a running trial included. The
+ * supervisor would otherwise log in, upload, and be refused at `/api/sync` on
+ * every batch, after the customer had handed over a password for nothing. The
+ * status read and the disconnect stay open: an account that lapses must be able
+ * to see and withdraw the credential it already gave us.
  */
 
 export const runtime = 'nodejs'
@@ -96,6 +104,14 @@ export async function POST(req: Request) {
   try {
     const user = await getAuthUser(req)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+    const gate = await checkFeature(user.id, 'sync')
+    if (!gate.allowed) {
+      return NextResponse.json(
+        { error: syncRefusalMessage(gate), code: 'upgrade_required' },
+        { status: gate.status }
+      )
+    }
 
     // Fail closed: without a key we cannot seal a credential, and storing one in
     // the clear is never the fallback.

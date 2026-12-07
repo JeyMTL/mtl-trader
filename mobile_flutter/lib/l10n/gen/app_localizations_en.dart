@@ -3272,6 +3272,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Covers MetaTrader 5 on this phone when the stop fires.';
 
   @override
+  String get lockMt5PhoneOnly =>
+      'The MT5 lock is supported on this phone only: the web sets the stop and closes the journal, but cannot cover MetaTrader 5.';
+
+  @override
   String get lockMt5Ready => 'Ready — both permissions granted.';
 
   @override

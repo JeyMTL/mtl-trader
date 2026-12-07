@@ -5400,6 +5400,12 @@ abstract class AppLocalizations {
   /// **'Covers MetaTrader 5 on this phone when the stop fires.'**
   String get lockMt5Body;
 
+  /// No description provided for @lockMt5PhoneOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'The MT5 lock is supported on this phone only: the web sets the stop and closes the journal, but cannot cover MetaTrader 5.'**
+  String get lockMt5PhoneOnly;
+
   /// No description provided for @lockMt5Ready.
   ///
   /// In en, this message translates to:

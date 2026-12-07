@@ -21,9 +21,8 @@ export const PLAN_TAGLINES: Record<string, string> = {
  * — the gate list is in `PRO_ONLY` (`src/lib/subscription.ts`). The licensed
  * chart desk is off (`MARKET_CHARTS_ENABLED` in `src/lib/features.ts`), so no
  * plan line sells candles, drawings or replay: every tier gets the same market
- * view instead. MT5
- * autosync is not listed on any plan while the hosted agent is unfunded — see
- * `MT5_SYNC_ENABLED` in `src/lib/features.ts`. Trade volume is
+ * view instead. MT5 autosync is sold on Basic and up — never on Free, and not
+ * during the trial (`TRIAL_EXCLUDED`). Trade volume is
  * deliberately *not* a differentiator: capping Basic below the unlimited trial
  * made paying worse than not paying, and a trader doing two trades a day hit the
  * old 50 cap three weeks in. Both paid tiers are unlimited, and
@@ -49,6 +48,10 @@ export const PLANS: SubscriptionPlan[] = [
       // The metered tools are a fixed budget for the whole trial, not a daily
       // rate, so the trial length can change without changing the cost.
       `${TRIAL_DAYS}-day trial: every Pro tool, unlimited trades, ${TRIAL_TOTAL_LIMITS.ai_review} AI reviews and ${TRIAL_TOTAL_LIMITS.backtest} backtests in total`,
+      // Autosync is the one thing the trial does not open, so the card says so
+      // instead of letting a new account connect a terminal and find out from a
+      // 402. `TRIAL_EXCLUDED` in `src/lib/subscription.ts` is the gate.
+      'MT5 auto sync starts on Basic: the trial records trades by hand, or imports them',
       '30 trades a month after the trial',
       'Prop-firm simulator: daily loss, drawdown, target and consistency rules',
       'Journal with photos, voice notes, tags, setups and mistakes',
@@ -67,7 +70,7 @@ export const PLANS: SubscriptionPlan[] = [
       'Unlimited trades and unlimited history',
       'Journal with photos, voice notes, tags, setups and mistakes',
       'MT5 auto sync, from the hosted agent or your own terminal with a sync token',
-      'Daily stop with the soft lock: the guard clears resting orders and closes fills opened after the stop; the journal stays open',
+      'Daily stop with the soft lock (Android app): the guard clears resting orders and closes fills opened after the stop; the journal stays open',
       'Time edge: the sessions and weekdays your results actually come from',
       "Setup matrix: each setup's win rate and expectancy by session and symbol",
       'Dashboard: equity curve, P&L calendar, daily and monthly results',
@@ -85,7 +88,7 @@ export const PLANS: SubscriptionPlan[] = [
     max_trades: -1,
     features: [
       'Everything in Basic',
-      'Daily stop with the hard lock: the same guard, and the journal closes until the reset',
+      'Daily stop with the hard lock (Android app): the same guard, and the journal closes until the reset',
       '40 AI journal reviews a month, written from your own logged trades',
       'Backtester with saved runs, simulating past sessions only',
       'Write your own entry and exit rules, then test them on past sessions',

@@ -875,6 +875,7 @@
   "balanceFailed": "Nije moguće spremiti stanje: {error}",
   "lockMt5Title": "MT5 zaključavanje",
   "lockMt5Body": "Prekriva MetaTrader 5 na ovom telefonu kad se stop aktivira.",
+  "lockMt5PhoneOnly": "MT5 zaključavanje podržano je samo na ovom telefonu: web postavlja limit i zatvara dnevnik, ali ne može pokriti MetaTrader 5.",
   "lockMt5Ready": "Spremno — oba dopuštenja odobrena.",
   "lockMt5NeedsA11y": "Usluga pristupačnosti još nije dopuštena",
   "lockMt5NeedsOverlay": "Prikaz iznad drugih aplikacija još nije dopušten",

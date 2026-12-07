@@ -3236,6 +3236,9 @@ class AppLocalizationsPack extends AppLocalizations {
   String get lockMt5Body => _read('lockMt5Body') ?? _en.lockMt5Body;
 
   @override
+  String get lockMt5PhoneOnly => _read('lockMt5PhoneOnly') ?? _en.lockMt5PhoneOnly;
+
+  @override
   String get lockMt5Ready => _read('lockMt5Ready') ?? _en.lockMt5Ready;
 
   @override

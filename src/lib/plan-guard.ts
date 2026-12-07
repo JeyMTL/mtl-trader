@@ -50,6 +50,11 @@ const MESSAGES: Record<string, string> = {
   subscription_required:
     'Your paid period has ended. Choose a plan to keep using this feature.',
   pro_required: 'This is a Pro feature. Upgrade to Pro to use it.',
+  // The trial is named here rather than "your plan", because nothing ended: a
+  // trial that is running simply does not include autosync. The EA shows this
+  // sentence in a terminal alert, so it has to stand on its own.
+  trial_excluded:
+    'MT5 auto sync starts with Basic and your free trial does not include it. Choose a plan to sync automatically, or import your closed trades from the Import page.',
 }
 
 /**

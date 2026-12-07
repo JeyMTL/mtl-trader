@@ -884,6 +884,7 @@
   "chartSearchZone": "Şəhər və ya zona axtar",
   "lockMt5Title": "MT5 kilidi",
   "lockMt5Body": "Dayanma işə düşəndə bu telefonda MetaTrader 5-i örtür.",
+  "lockMt5PhoneOnly": "MT5 kilidi yalnız bu telefonda dəstəklənir: veb dayanma həddini təyin edir və jurnalı bağlayır, lakin MetaTrader 5-i örtə bilmir.",
   "lockMt5Ready": "Hazırdır — hər iki icazə verilib.",
   "lockMt5NeedsA11y": "Əlçatanlıq xidmətinə hələ icazə verilməyib",
   "lockMt5NeedsOverlay": "Digər tətbiqlərin üzərində göstərməyə hələ icazə verilməyib",

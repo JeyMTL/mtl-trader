@@ -15,9 +15,11 @@ export interface PlanFeatureGroup {
 
 export const PLAN_FEATURE_GROUPS: Record<string, PlanFeatureGroup[]> = {
   free: [
-    { title: 'Trial & journal', featureIndexes: [0, 1, 3] },
-    { title: 'Market & analysis', featureIndexes: [4, 5] },
-    { title: 'Risk & import', featureIndexes: [2, 6] },
+    // Index 1 is the "autosync starts on Basic" line, so it sits with the trial
+    // rather than under risk: what the trial does not include is a trial fact.
+    { title: 'Trial & journal', featureIndexes: [0, 1, 2, 4] },
+    { title: 'Market & analysis', featureIndexes: [5, 6] },
+    { title: 'Risk & import', featureIndexes: [3, 7] },
   ],
   basic: [
     { title: 'Journaling & sync', featureIndexes: [0, 1, 2, 9] },

@@ -884,6 +884,7 @@
   "chartSearchZone": "Kërko një qytet ose zonë",
   "lockMt5Title": "Bllokimi i MT5",
   "lockMt5Body": "Mbulon MetaTrader 5 në këtë telefon kur aktivizohet ndalesa.",
+  "lockMt5PhoneOnly": "Bllokimi i MT5 mbështetet vetëm në këtë telefon: në ueb vendoset kufiri dhe mbyllet ditari, por MetaTrader 5 nuk mund të mbulohet.",
   "lockMt5Ready": "Gati — të dyja lejet u dhanë.",
   "lockMt5NeedsA11y": "Shërbimi i aksesueshmërisë nuk lejohet ende",
   "lockMt5NeedsOverlay": "Shfaqja mbi aplikacione të tjera nuk lejohet ende",

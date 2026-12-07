@@ -884,6 +884,7 @@
   "chartSearchZone": "Tafuta mji au eneo",
   "lockMt5Title": "Kufunga MT5",
   "lockMt5Body": "Hufunika MetaTrader 5 kwenye simu hii kusimama kunapowaka.",
+  "lockMt5PhoneOnly": "Kufuli ya MT5 inatumika kwenye simu hii pekee: kwenye wavuti unaweza kuweka kikomo na kufunga jarida, lakini hakuwezi kufunika MetaTrader 5.",
   "lockMt5Ready": "Tayari — ruhusa zote mbili zimetolewa.",
   "lockMt5NeedsA11y": "Huduma ya ufikivu haijaruhusiwa bado",
   "lockMt5NeedsOverlay": "Kuonyesha juu ya programu nyingine hakujaruhusiwa bado",

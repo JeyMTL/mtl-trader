@@ -79,7 +79,11 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
         _tradeChannel = null;
         _settingsChannel = null;
         if (mounted) setState(() => _data = null);
-        Mt5Freezer.sync(active: false);
+        // The cover is deliberately left in place. It was written with the day
+        // it expires at and the account it belongs to, so the accessibility
+        // service carries on and uncovers MT5 on its own at the day's end.
+        // Clearing it here made signing out — a tap offered on the hard-lock
+        // wall itself — the quickest way around a stop.
       }
     });
     // A trade lands in the journal in under a second; the listeners below are
@@ -217,17 +221,20 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
   Future<void> _syncFreezer(Map<String, dynamic> data) async {
     final lock = _asMap(data['lock']);
     final state = _asMap(data['state']);
+    // The account this answer belongs to: a cover written for one account is
+    // not another's to lift, and there is no account to lift it when the
+    // session is gone.
+    final owner = Supabase.instance.client.auth.currentUser?.id;
     final covering = lock['active'] == true;
     if (!covering) {
-      await Mt5Freezer.sync(active: false);
+      await Mt5Freezer.sync(active: false, owner: owner);
       return;
     }
     // The phone-side cover has its own switch. With it off the server's stop
     // still locks the journal and the desk, it just stops covering MT5 here.
-    if (!await Mt5Freezer.lockEnabled()) {
-      await Mt5Freezer.sync(active: false);
-      return;
-    }
+    // Nothing is lifted on this path: soft's cover came down when the switch
+    // was turned off, and a hard one is not the switch's to lift.
+    if (!await Mt5Freezer.lockEnabled()) return;
     final day = _asMap(data['day']);
     final end =
         day['end'] is String ? DateTime.tryParse(day['end'] as String) : null;
@@ -245,7 +252,13 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
             '\$${limit.toStringAsFixed(2)}',
           )
         : l10n.lockStopReached;
-    await Mt5Freezer.sync(active: true, until: end, message: message);
+    await Mt5Freezer.sync(
+      active: true,
+      until: end,
+      message: message,
+      owner: owner,
+      hard: lock['mode'] == 'hard',
+    );
   }
 
   bool get _active {
@@ -651,7 +664,9 @@ class _SoftLockBannerState extends State<_SoftLockBanner>
     setState(() => _saving = true);
     try {
       await widget.api.overrideDayStop(reason.trim());
-      await Mt5Freezer.sync(active: false);
+      // The server accepted the override for this account, so the cover goes
+      // down whatever was stored on the phone.
+      await Mt5Freezer.sync(active: false, force: true);
       if (mounted) widget.onUnfrozen();
     } catch (error) {
       if (!mounted) return;

@@ -393,7 +393,12 @@ export function hasPaidPlan(account: AccountState, now: Date = new Date()): bool
   return planRank(account.subscription_tier) >= planRank('basic')
 }
 
-export type FeatureRefusal = 'ok' | 'trial' | 'subscription_required' | 'pro_required'
+export type FeatureRefusal =
+  | 'ok'
+  | 'trial'
+  | 'trial_excluded'
+  | 'subscription_required'
+  | 'pro_required'
 
 export interface FeatureAccess {
   allowed: boolean
@@ -401,12 +406,24 @@ export interface FeatureAccess {
 }
 
 /**
+ * What a running trial does not open, even though it opens everything else.
+ *
+ * MT5 autosync is the exception: it is what Basic is sold on, and every hosted
+ * connection costs a supervisor slot and a terminal login that a free signup
+ * would spend and never pay for. A trial still gets the Pro tools, unlimited
+ * trades and the manual import, so the pitch intact — it just records its own
+ * trades by hand until it converts.
+ */
+const TRIAL_EXCLUDED: readonly PlanFeature[] = ['sync']
+
+/**
  * Whether an account may use a feature.
  *
- * A trial is allowed every feature on purpose: a trial that cannot try the paid
- * tools converts nobody. How *much* of the two per-call tools it gets is a
- * separate question — `trialDailyLimit` caps the AI review and the backtester at
- * one a day, and the routes check that after this gate says yes. A lapsed account
+ * A trial is allowed every feature but the ones `TRIAL_EXCLUDED` names: a trial
+ * that cannot try the paid tools converts nobody, but autosync is bought, not
+ * trialled. How *much* of the two per-call tools it gets is a separate question
+ * — `trialDailyLimit` caps the AI review and the backtester at one a day, and the
+ * routes check that after this gate says yes. A lapsed account
  * is refused even though its stored tier may still say `pro`, because the period
  * — not the label — is what ends access.
  */
@@ -415,7 +432,12 @@ export function canUseFeature(
   feature: PlanFeature,
   now: Date = new Date()
 ): FeatureAccess {
-  if (isTrialActive(account, now)) return { allowed: true, reason: 'trial' }
+  if (isTrialActive(account, now)) {
+    if (TRIAL_EXCLUDED.includes(feature)) {
+      return { allowed: false, reason: 'trial_excluded' }
+    }
+    return { allowed: true, reason: 'trial' }
+  }
   if (!isSubscriptionActive(account, now)) {
     return { allowed: false, reason: 'subscription_required' }
   }

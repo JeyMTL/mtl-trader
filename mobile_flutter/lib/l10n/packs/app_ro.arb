@@ -875,6 +875,7 @@
   "balanceFailed": "Nu s-a putut salva soldul: {error}",
   "lockMt5Title": "Blocare MT5",
   "lockMt5Body": "Acoperă MetaTrader 5 pe acest telefon când stopul se declanșează.",
+  "lockMt5PhoneOnly": "Blocarea MT5 este acceptată doar pe acest telefon: pe web se stabilește limita și se închide jurnalul, dar nu se poate acoperi MetaTrader 5.",
   "lockMt5Ready": "Pregătit — ambele permisiuni acordate.",
   "lockMt5NeedsA11y": "Serviciul de accesibilitate nu este încă permis",
   "lockMt5NeedsOverlay": "Afișarea peste alte aplicații nu este încă permisă",

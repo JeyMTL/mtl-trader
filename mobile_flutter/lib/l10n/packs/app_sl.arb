@@ -875,6 +875,7 @@
   "balanceFailed": "Stanja ni bilo mogoče shraniti: {error}",
   "lockMt5Title": "Zaklep MT5",
   "lockMt5Body": "Prekrije MetaTrader 5 na tem telefonu, ko se stop sproži.",
+  "lockMt5PhoneOnly": "Zaklep MT5 je podprt samo na tem telefonu: v spletu lahko nastavite mejo in zaprete dnevnik, ne morete pa prekriti MetaTraderja 5.",
   "lockMt5Ready": "Pripravljeno — obe dovoljenji odobreni.",
   "lockMt5NeedsA11y": "Storitev dostopnosti še ni dovoljena",
   "lockMt5NeedsOverlay": "Prikaz nad drugimi aplikacijami še ni dovoljen",
