@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { trialFields } from '@/lib/subscription'
 import { apiError, logEvent } from '@/lib/log'
 import { rateLimit, clientKey } from '@/lib/rate-limit'
@@ -8,6 +8,64 @@ import { readJsonBody } from '@/lib/request'
 import { REFERRAL_COOKIE } from '@/lib/referral'
 import { attachReferral } from '@/lib/referral-server'
 
+/**
+ * `users.email` is UNIQUE, and a profile row can outlive its auth user: deleting
+ * an account in the Supabase dashboard removes `auth.users` and leaves
+ * `public.users` behind (nothing cascades — the app's own `delete_account_data()`
+ * does that job). The next sign-in with the same address arrives as a new id and
+ * the insert below dies on `users_email_key`. The signup trigger deliberately
+ * swallows that clash (`ON CONFLICT DO NOTHING`) so Auth itself still succeeds and
+ * leaves the repair to this route, which holds the service role.
+ */
+function isEmailTaken(error: { code?: string | null; message?: string | null }): boolean {
+  return error.code === '23505' && /email/i.test(error.message ?? '')
+}
+
+/**
+ * Deletes a profile row that holds `email` but is no longer owned by an auth
+ * user, so the signing-in account can take the address. Returns false when there
+ * is nothing to reclaim (no such row, or it still has a live owner — impossible
+ * for two auth users to share an address, so it is logged rather than guessed at).
+ */
+async function reclaimOrphanProfile(
+  supabase: SupabaseClient,
+  email: string,
+  userId: string
+): Promise<boolean> {
+  const { data: stale, error: readError } = await supabase
+    .from('users')
+    .select('id')
+    .eq('email', email)
+    .neq('id', userId)
+    .maybeSingle()
+
+  if (readError || !stale) {
+    logEvent('warn', 'auth.signup.orphan_profile', {
+      userId,
+      result: readError ? 'read_failed' : 'not_found',
+      ...(readError ? { error: readError } : {}),
+    })
+    return false
+  }
+
+  const staleId = String((stale as { id: string }).id)
+  const { data: owner } = await supabase.auth.admin.getUserById(staleId)
+  if (owner?.user) {
+    logEvent('warn', 'auth.signup.orphan_profile', { userId, staleId, result: 'still_owned' })
+    return false
+  }
+
+  // Cascades to the deleted account's data, which is what deleting that account
+  // was meant to do in the first place.
+  const { error: deleteError } = await supabase.from('users').delete().eq('id', staleId)
+  if (deleteError) {
+    logEvent('warn', 'auth.signup.orphan_profile', { userId, staleId, result: 'delete_failed', error: deleteError })
+    return false
+  }
+
+  logEvent('info', 'auth.signup.orphan_profile', { userId, staleId, result: 'reclaimed' })
+  return true
+}
 
 export async function POST(req: Request) {
   try {
@@ -71,12 +129,25 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Could not verify this account' }, { status: 403 })
     }
 
-    const { error } = await supabase.from('users').upsert({
+    const profileRow = {
       id: userId,
       email: authData.user.email,
       full_name: safeFullName,
       ...trialFields(),
-    }, { onConflict: 'id', ignoreDuplicates: true })
+    }
+    const writeProfile = () =>
+      supabase.from('users').upsert(profileRow, { onConflict: 'id', ignoreDuplicates: true })
+
+    let { error } = await writeProfile()
+
+    // The address is held by a row whose auth user was deleted (see
+    // `reclaimOrphanProfile`). Taking it over is the only way this account can
+    // ever have a profile, and it is safe: the owner is gone.
+    if (error && isEmailTaken(error)) {
+      if (await reclaimOrphanProfile(supabase, authData.user.email ?? '', userId)) {
+        ;({ error } = await writeProfile())
+      }
+    }
 
     if (error) {
       return apiError('auth.signup.profile', error, 500, 'Could not create your profile. Please try again.')
