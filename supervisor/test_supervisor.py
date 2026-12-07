@@ -1036,6 +1036,63 @@ class BackfillTests(unittest.TestCase):
         self.assertEqual(state["left"], sup.BACKFILL_PASSES - 1)
         self.assertEqual(len(self.pushed[-1]), 1)
 
+    def test_a_history_still_arriving_does_not_spend_a_pass(self):
+        # A deep account downloads from its beginning forward: the first pass
+        # sees the oldest months and answers the rest empty, the next pass sees
+        # more. Three passes used to finish the import while the middle of the
+        # history had not arrived, and the cursor never looked back.
+        depth = [12]
+        sup.mt5 = self.terminal({7: self.position(200)})
+        sup.mt5.history_deals_total = lambda start, end: depth[0]
+        row = {"user_id": "u1", "server": "XMGlobal-MT5 9", "last_sync_at": None}
+
+        sup.read_closed(row)
+
+        state = json.loads(sup.backfill_path("u1").read_text(encoding="utf-8"))
+        self.assertEqual(state["left"], sup.BACKFILL_PASSES - 1)
+        self.assertEqual(state["total"], 12)
+
+        depth[0] = 300  # the terminal delivered the middle of the history
+        sup.read_closed(row)
+
+        state = json.loads(sup.backfill_path("u1").read_text(encoding="utf-8"))
+        self.assertEqual(state["left"], sup.BACKFILL_PASSES - 1)
+        self.assertEqual(state["total"], 300)
+
+        # Delivery has stopped: a full read now counts.
+        sup.read_closed(row)
+
+        state = json.loads(sup.backfill_path("u1").read_text(encoding="utf-8"))
+        self.assertEqual(state["left"], sup.BACKFILL_PASSES - 2)
+
+    def test_a_history_that_keeps_arriving_keeps_the_marker(self):
+        depth = [12]
+        sup.mt5 = self.terminal({7: self.position(200)})
+        sup.mt5.history_deals_total = lambda start, end: depth[0]
+        row = {"user_id": "u1", "server": "XMGlobal-MT5 9", "last_sync_at": None}
+        sup.read_closed(row)
+
+        # More than three passes, each delivered more than the last.
+        for depth_now in (40, 90, 150, 210, 260):
+            depth[0] = depth_now
+            sup.read_closed(row)
+
+        state = json.loads(sup.backfill_path("u1").read_text(encoding="utf-8"))
+        self.assertEqual(state["left"], sup.BACKFILL_PASSES - 1)
+        self.assertEqual(state["total"], 260)
+
+    def test_an_unreadable_depth_does_not_stall_the_backfill(self):
+        # -1 is "the terminal cannot answer", which says nothing about how much
+        # history there is: it must not look like growth and freeze the import.
+        sup.mt5 = self.terminal({7: self.position(200)})
+        sup.mt5.history_deals_total = lambda start, end: -1
+        row = {"user_id": "u1", "server": "XMGlobal-MT5 9", "last_sync_at": None}
+
+        sup.read_closed(row)
+
+        state = json.loads(sup.backfill_path("u1").read_text(encoding="utf-8"))
+        self.assertEqual(state["left"], sup.BACKFILL_PASSES - 1)
+
     def test_a_partially_rejected_backfill_keeps_its_retry_pass(self):
         sup.mt5 = self.terminal({7: self.position(200)})
         sup.push = lambda user_id, trades: sup.Stored(len(trades) - 1, 1)

@@ -412,6 +412,15 @@ per account, and a fleet of 30 shares 18 slots, so run this overnight. The
 account is being watched less closely while it fills; set `BACKFILL_DAYS=365`
 again once the import is done.
 
+A pass only counts once the terminal has stopped delivering history. A deep
+account downloads from its beginning forward, so the first pass sees the oldest
+months and answers the middle of the history empty; while the number of deals
+the terminal holds for the range keeps climbing, the `.backfill` marker is kept
+and the read repeats. Ten years can therefore take several passes rather than
+three, and the import finishes when the depth stops moving — check the log for
+`history is still arriving` lines to see it happening. The marker is what makes
+this safe to interrupt: a restart resumes it instead of starting over.
+
 ### 4. Re-arm the read in Supabase
 
 A connection that already has `last_sync_at` would only read from its cursor.

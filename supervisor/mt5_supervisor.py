@@ -4728,15 +4728,46 @@ def start_backfill(user_id, start):
         pass  # a read-only host rescans from scratch on the next connect
 
 
-def step_backfill(user_id):
-    """Count one delivered year-long read, and drop the marker when done."""
+def step_backfill(user_id, depth=None):
+    """Count one delivered read, and drop the marker when done.
+
+    `depth` is how many deals the terminal holds for the backfill range now. A
+    fresh login on a deep account downloads from the account's *beginning*
+    forward, so the first pass finds the oldest months and answers the rest
+    empty; the next pass finds more. Counting three passes then deleting the
+    marker finished the import while the middle of a seven-year history had not
+    arrived yet, and a cursor that only looks forward never read those months
+    again. While that number keeps growing the pass is not counted, so the marker
+    survives until the terminal has stopped delivering.
+
+    `None` means the depth was not measured; `-1` means the terminal would not
+    answer and says nothing about the account: neither may stall the import.
+    """
     path = backfill_path(user_id)
     try:
         entry = json.loads(path.read_text(encoding="utf-8"))
-        left = int(entry.get("left", 0)) - 1
+        left = int(entry.get("left", 0))
     except (OSError, ValueError, TypeError, AttributeError):
         return
     try:
+        seen = int(entry.get("total", 0))
+    except (TypeError, ValueError):
+        seen = 0
+    measured = isinstance(depth, int) and not isinstance(depth, bool) and depth >= 0
+    try:
+        # The first measured pass is the baseline, not growth: there is no
+        # earlier number to compare it with.
+        if measured and seen > 0 and depth > seen:
+            entry["total"] = depth
+            path.write_text(json.dumps(entry), encoding="utf-8")
+            print(
+                f"  {user_id[:8]}… history is still arriving ({seen} -> {depth} deals); "
+                "keeping the backfill open."
+            )
+            return
+        if measured:
+            entry["total"] = depth
+        left -= 1
         if left > 0:
             entry["left"] = left
             path.write_text(json.dumps(entry), encoding="utf-8")
@@ -4792,12 +4823,23 @@ def read_closed(row):
     else:
         trades = position_trades(since, offset)
 
+    # How much the terminal holds for the whole backfill range, read after the
+    # walk so it includes what this pass caused to download. A number that is
+    # still climbing between passes is a history that is still filling, and the
+    # marker must not spend a pass on it.
+    depth = None
+    if start is not None:
+        try:
+            depth = history_total(start, 0, offset=offset)
+        except Exception:  # noqa: BLE001 - a hint, never the read itself
+            depth = None
+
     stored = push_for_row(row, trades) if trades else 0
     if start is not None and trades and settled(stored):
         # Only a fully settled read counts. An empty read may mean history is
         # still downloading, and a partly rejected upload still has rows to
         # deliver; either way the same backfill must be repeated next cycle.
-        step_backfill(user_id)
+        step_backfill(user_id, depth)
     # The cursor is what stops a trade being read twice, and moving it over a
     # batch that did not land is how a close is lost for good: `/api/sync`
     # answers 200 for rows it suppressed, so "the read found trades" is not the
