@@ -137,3 +137,4 @@ mtlsync-update.zip
 # Firebase: downloaded client config, and the FCM service-account key (a secret)
 mobile_flutter/android/app/google-services.json
 firebase-service-account.json
+play-service-account.json
