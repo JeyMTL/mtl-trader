@@ -1,14 +1,18 @@
 # Only the Next.js app is deployed. The native clients, build output and local
 # tooling must never be uploaded: they are hundreds of megabytes and the CLI
 # upload is what times out when they are included.
-mobile/
-mobile_flutter/
-docs/
-scripts/
-supervisor/
-mt5/
-.tooling/
-.vercel/
+# Anchored to the repository root on purpose. An unanchored `supervisor/` also
+# matches `src/app/api/supervisor/`, so those routes were missing from every
+# Git-triggered build and `next build` failed type-checking the test that
+# imports them — production fell back to whatever deployment had been live.
+/mobile/
+/mobile_flutter/
+/docs/
+/scripts/
+/supervisor/
+/mt5/
+/.tooling/
+/.vercel/
 .env*
 *.md
 *.log
