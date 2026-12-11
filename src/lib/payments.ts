@@ -178,6 +178,20 @@ export async function expireLapsedSubscriptions(): Promise<number> {
   return typeof data === 'number' ? data : Number(data ?? 0)
 }
 
+/**
+ * Grants the invite free month to every referrer whose friend has cleared the
+ * refund hold. Returns how many were granted in this run.
+ *
+ * Runs from the daily reconcile job rather than at webhook time on purpose: the
+ * hold exists so a refund four days after the charge cannot buy a month, and a
+ * date comparison belongs in one place instead of in a timer per payment.
+ */
+export async function settleReferralRewards(): Promise<number> {
+  const { data, error } = await getAdminClient().rpc('settle_referral_rewards', { p_limit: 200 })
+  if (error) throw new Error(`Could not settle referral rewards: ${error.message}`)
+  return typeof data === 'number' ? data : Number(data ?? 0)
+}
+
 export interface RefundEventDetails {
   refundId: string
   amount: string

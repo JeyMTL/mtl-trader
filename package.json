@@ -14,6 +14,7 @@
     "translate:web": "node --env-file=.env.local scripts/translate-web.mjs",
     "check:deploy": "node scripts/check-deploy.mjs",
     "check:affiliates": "node scripts/check-affiliates.mjs",
+    "check:referrals": "node scripts/check-referral-reward.mjs",
     "check:email": "node scripts/check-email.mjs",
     "check:ai": "node scripts/check-ai.mjs",
     "check:audit": "node scripts/audit-gate.mjs"

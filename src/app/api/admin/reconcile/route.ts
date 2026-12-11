@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/server-auth'
 import { hasValidBearer } from '@/lib/auth-guards'
-import { applyPaidOrder, expireLapsedSubscriptions, fetchRecentCompletedCaptures } from '@/lib/payments'
+import {
+  applyPaidOrder,
+  expireLapsedSubscriptions,
+  fetchRecentCompletedCaptures,
+  settleReferralRewards,
+} from '@/lib/payments'
 import { syncStoredGoogleSubscriptions } from '@/lib/google-billing'
 import { googlePlayConfigured } from '@/lib/google-play'
 import { getAdminClient } from '@/lib/server-auth'
@@ -28,11 +33,22 @@ async function runReconciliation() {
   try {
     let expired = 0
     let ratesSwept = 0
+    let referralRewards = 0
 
     try {
       expired = await expireLapsedSubscriptions()
     } catch (error: unknown) {
       logEvent('error', 'reconcile.expire', { error })
+    }
+
+    // The invite reward waits out a 7-day refund hold, so this is the job that
+    // hands the month out. It runs after the expiry sweep: an account that just
+    // lapsed is read as a free account and starts its month now, which is the
+    // same answer the settlement function would reach on its own.
+    try {
+      referralRewards = await settleReferralRewards()
+    } catch (error: unknown) {
+      logEvent('error', 'reconcile.referral_rewards', { error })
     }
 
     try {
@@ -59,6 +75,7 @@ async function runReconciliation() {
       failed: 0,
       expired,
       ratesSwept,
+      referralRewards,
       google: 'not_configured' as
         | 'not_configured'
         | { checked: number; applied: number; failed: number },

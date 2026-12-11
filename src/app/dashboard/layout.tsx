@@ -21,6 +21,7 @@ import {
   BookOpenCheck,
   Lock,
   Users,
+  Gift,
 } from 'lucide-react'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { cn } from '@/lib/utils'
@@ -56,6 +57,7 @@ const navigation = [
   { name: 'Backtest', href: '/dashboard/backtest', icon: FlaskConical },
   { name: 'Rules', href: '/dashboard/playbook', icon: BookOpenCheck },
   { name: 'Calendar', href: '/dashboard/calendar', icon: Calendar },
+  { name: 'Invite friends', href: '/dashboard/referrals', icon: Gift },
   { name: 'Settings', href: '/dashboard/settings', icon: Settings },
   { name: 'Support', href: '/support', icon: HelpCircle },
 ]
@@ -79,6 +81,7 @@ const moreNavigation = [
   { name: 'MT5 auto sync', href: '/dashboard/sync', icon: RefreshCw },
   { name: 'Backtest', href: '/dashboard/backtest', icon: FlaskConical },
   { name: 'Rules', href: '/dashboard/playbook', icon: BookOpenCheck },
+  { name: 'Invite friends', href: '/dashboard/referrals', icon: Gift },
   { name: 'Settings', href: '/dashboard/settings', icon: Settings },
   { name: 'Support', href: '/support', icon: HelpCircle },
 ]
@@ -328,6 +331,7 @@ export default function DashboardLayout({
     '/dashboard/import': 'Import trades',
     '/dashboard/calendar': 'Calendar',
     '/dashboard/settings': 'Settings',
+    '/dashboard/referrals': 'Invite friends',
     '/dashboard/payment': 'Payment',
     '/dashboard/playbook': 'Rules',
     '/dashboard/chart': MARKET_CHARTS_ENABLED ? 'Chart' : 'Market',
@@ -436,9 +440,22 @@ export default function DashboardLayout({
                 )}
               </div>
             )}
-            <Link href="/pricing" className="btn-gradient text-white px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap">
-              Upgrade
-            </Link>
+            {/* A paying account gets its plan, not an upgrade offer. The badge
+                is the way to Settings, where the renewal and the address that
+                bills it are shown; "Upgrade" stays for Free and trial. */}
+            {isPro || isBasic ? (
+              <Link
+                href="/dashboard/settings"
+                title="Manage your plan"
+                className="rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-medium text-primary-light whitespace-nowrap hover:bg-primary/20"
+              >
+                {isPro ? 'Pro plan' : 'Basic plan'}
+              </Link>
+            ) : (
+              <Link href="/pricing" className="btn-gradient text-white px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap">
+                Upgrade
+              </Link>
+            )}
           </div>
         </header>
 
@@ -590,12 +607,14 @@ export default function DashboardLayout({
                         ? 'Unlimited trades during the trial'
                         : 'No active plan'}
                   </span>
+                  {/* "Manage" only goes somewhere that manages: Settings shows
+                      the renewal. Pricing is the page that sells a plan. */}
                   <Link
-                    href="/pricing"
+                    href={isPro || isBasic ? '/dashboard/settings' : '/pricing'}
                     onClick={() => setSheetOpen(false)}
                     className="text-xs font-semibold text-primary active:opacity-60"
                   >
-                    {isPro ? 'Manage' : 'Upgrade'}
+                    {isPro || isBasic ? 'Manage' : 'Upgrade'}
                   </Link>
                 </div>
                 {!proTools && (
