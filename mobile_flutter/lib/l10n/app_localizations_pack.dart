@@ -3252,4 +3252,77 @@ class AppLocalizationsPack extends AppLocalizations {
 
   @override
   String get languageUpdate => _read('languageUpdate') ?? _en.languageUpdate;
+
+  @override
+  String get referralTitle => _read('referralTitle') ?? _en.referralTitle;
+
+  @override
+  String get referralHeadline => _read('referralHeadline') ?? _en.referralHeadline;
+
+  @override
+  String get referralBody => _read('referralBody') ?? _en.referralBody;
+
+  @override
+  String get referralYourCode => _read('referralYourCode') ?? _en.referralYourCode;
+
+  @override
+  String get referralCopyCode => _read('referralCopyCode') ?? _en.referralCopyCode;
+
+  @override
+  String get referralCopyLink => _read('referralCopyLink') ?? _en.referralCopyLink;
+
+  @override
+  String get referralCopied => _read('referralCopied') ?? _en.referralCopied;
+
+  @override
+  String get referralCopyFailed => _read('referralCopyFailed') ?? _en.referralCopyFailed;
+
+  @override
+  String get referralInvited => _read('referralInvited') ?? _en.referralInvited;
+
+  @override
+  String get referralPending => _read('referralPending') ?? _en.referralPending;
+
+  @override
+  String get referralEarned => _read('referralEarned') ?? _en.referralEarned;
+
+  @override
+  String referralPendingDays(int count) {
+    final template = _read('referralPendingDays');
+    if (template == null) return _en.referralPendingDays(count);
+    return _fill(template, <String, Object?>{'count': count});
+  }
+
+  @override
+  String get referralPendingDue => _read('referralPendingDue') ?? _en.referralPendingDue;
+
+  @override
+  String get referralLoadFailed => _read('referralLoadFailed') ?? _en.referralLoadFailed;
+
+  @override
+  String get referralHowItWorks => _read('referralHowItWorks') ?? _en.referralHowItWorks;
+
+  @override
+  String get referralStep1 => _read('referralStep1') ?? _en.referralStep1;
+
+  @override
+  String get referralStep2 => _read('referralStep2') ?? _en.referralStep2;
+
+  @override
+  String get referralStep3 => _read('referralStep3') ?? _en.referralStep3;
+
+  @override
+  String get referralRulesTitle => _read('referralRulesTitle') ?? _en.referralRulesTitle;
+
+  @override
+  String get referralRule1 => _read('referralRule1') ?? _en.referralRule1;
+
+  @override
+  String get referralRule2 => _read('referralRule2') ?? _en.referralRule2;
+
+  @override
+  String get referralRule3 => _read('referralRule3') ?? _en.referralRule3;
+
+  @override
+  String get referralRule4 => _read('referralRule4') ?? _en.referralRule4;
 }

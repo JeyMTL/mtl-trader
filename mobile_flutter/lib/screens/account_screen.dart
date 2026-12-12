@@ -15,6 +15,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import '../ui/zone_clock.dart';
 import 'alerts_screen.dart';
+import 'referral_screen.dart';
 import 'rules_screen.dart';
 import 'subscription_screen.dart';
 import 'sync_screen.dart';
@@ -148,6 +149,14 @@ class _AccountScreenState extends State<AccountScreen> {
 
   /// Opens the rules editor. The phone has no sixth tab to spare, and the rules
   /// are where a session starts, so they live one tap from here.
+  Future<void> _openReferrals() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ReferralScreen(api: widget.api),
+      ),
+    );
+  }
+
   Future<void> _openRules() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const RulesScreen()),
@@ -288,6 +297,11 @@ class _AccountScreenState extends State<AccountScreen> {
   /// together instead of competing with the buttons a trader taps weekly.
   Widget _tradingCard() {
     final tiles = <Widget>[
+      _navTile(
+        icon: Icons.card_giftcard,
+        label: _l10n.referralTitle,
+        onTap: _openReferrals,
+      ),
       _navTile(
         icon: Icons.rule_outlined,
         label: _l10n.accountRules,

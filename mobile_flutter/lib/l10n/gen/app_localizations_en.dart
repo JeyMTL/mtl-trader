@@ -3289,4 +3289,90 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get languageUpdate => 'Update';
+
+  @override
+  String get referralTitle => 'Invite friends';
+
+  @override
+  String get referralHeadline =>
+      'Give a friend a start. Get 1 month of Basic free.';
+
+  @override
+  String get referralBody =>
+      'Invite a friend to MTL Ledger. When their first payment clears our 7-day refund check, you get 1 free month of Basic.';
+
+  @override
+  String get referralYourCode => 'Your invite code';
+
+  @override
+  String get referralCopyCode => 'Copy code';
+
+  @override
+  String get referralCopyLink => 'Copy link';
+
+  @override
+  String get referralCopied => 'Copied';
+
+  @override
+  String get referralCopyFailed => 'Could not copy. Try again.';
+
+  @override
+  String get referralInvited => 'Friends joined';
+
+  @override
+  String get referralPending => 'Waiting on payment';
+
+  @override
+  String get referralEarned => 'Months earned';
+
+  @override
+  String referralPendingDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Payment received — unlocks in $count days.',
+      one: 'Payment received — unlocks in 1 day.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get referralPendingDue =>
+      'A payment has cleared the refund check. Your free month is granted on the next daily run.';
+
+  @override
+  String get referralLoadFailed =>
+      'We could not load your invite code just now.';
+
+  @override
+  String get referralHowItWorks => 'How it works';
+
+  @override
+  String get referralStep1 => 'Share your code or link with a friend.';
+
+  @override
+  String get referralStep2 => 'They sign up and choose a paid plan.';
+
+  @override
+  String get referralStep3 =>
+      'After their payment clears the 7-day refund check, a free month is added to your account.';
+
+  @override
+  String get referralRulesTitle => 'The rules';
+
+  @override
+  String get referralRule1 =>
+      'The friend must be a new account that signed up with your code, and must complete a first paid payment.';
+
+  @override
+  String get referralRule2 =>
+      'One free month per invited friend. A refund, a chargeback or a payment that does not clear cancels that reward.';
+
+  @override
+  String get referralRule3 =>
+      'Your own account, a second account of yours, or a payment made with the same payment method to create fake signups does not qualify.';
+
+  @override
+  String get referralRule4 =>
+      'The free month is Basic. If you already pay for Basic or Pro, one month is added to your current renewal instead — you are never moved to a lower plan.';
 }

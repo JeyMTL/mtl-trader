@@ -8,6 +8,7 @@ import '../core/plans.dart';
 import '../models/ai_review.dart';
 import '../models/models.dart';
 import '../models/prop_rules.dart';
+import '../models/referral_summary.dart';
 import 'api_transport.dart';
 
 /// A decoded, already error-checked response from the web API.
@@ -80,6 +81,15 @@ class JournalApi {
   Future<double> depositsTotal() async {
     final data = await _db.rpc('deposits_total');
     return asDouble(data);
+  }
+
+  /// The invite code and its counts. Creates the code on first call, which is
+  /// the same function the web invite page uses, so both surfaces agree.
+  Future<ReferralSummary> referralSummary() async {
+    final data = await _db.rpc('my_referral_summary');
+    final rows = asList(data);
+    if (rows.isEmpty) return ReferralSummary.empty;
+    return ReferralSummary.fromRow(asMap(rows.first));
   }
 
   /// When the balance was last changed, or null if it never was.

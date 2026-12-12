@@ -119,6 +119,21 @@ keytool -list -keystore upload-keystore.jks \
 # must print: upload, PrivateKeyEntry
 ```
 
+## Google sign-in needs the release key
+
+Google answers a Google sign-in request only for a package signed with a
+certificate it knows: the upload key above, or the Play app-signing key. A
+`flutter build apk --debug` is signed with a per-machine debug key that Google
+does not know.
+
+The failure looks like nothing at all: the account sheet opens, the user picks
+an account, and the app returns to the sign-in form with no session and no error
+text — the plugin reports a configuration error the same way it reports a
+dismissed sheet. The only evidence is that nothing happened.
+
+So install the release APK to test Google sign-in. Email and password sign-in
+works in any build, and needs no certificate from Google.
+
 ## Installing on a device (verified 1 Nov 2026)
 
 ```bash

@@ -1880,5 +1880,35 @@
   "lockMt5NeedsA11y": "Accessibility service not allowed yet",
   "lockMt5NeedsOverlay": "Display over other apps not allowed yet",
   "lockMt5Allow": "Allow",
-  "languageUpdate": "Update"
+  "languageUpdate": "Update",
+  "referralTitle": "Invite friends",
+  "referralHeadline": "Give a friend a start. Get 1 month of Basic free.",
+  "referralBody": "Invite a friend to MTL Ledger. When their first payment clears our 7-day refund check, you get 1 free month of Basic.",
+  "referralYourCode": "Your invite code",
+  "referralCopyCode": "Copy code",
+  "referralCopyLink": "Copy link",
+  "referralCopied": "Copied",
+  "referralCopyFailed": "Could not copy. Try again.",
+  "referralInvited": "Friends joined",
+  "referralPending": "Waiting on payment",
+  "referralEarned": "Months earned",
+  "referralPendingDays": "{count, plural, one{Payment received — unlocks in 1 day.} other{Payment received — unlocks in {count} days.}}",
+  "@referralPendingDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "referralPendingDue": "A payment has cleared the refund check. Your free month is granted on the next daily run.",
+  "referralLoadFailed": "We could not load your invite code just now.",
+  "referralHowItWorks": "How it works",
+  "referralStep1": "Share your code or link with a friend.",
+  "referralStep2": "They sign up and choose a paid plan.",
+  "referralStep3": "After their payment clears the 7-day refund check, a free month is added to your account.",
+  "referralRulesTitle": "The rules",
+  "referralRule1": "The friend must be a new account that signed up with your code, and must complete a first paid payment.",
+  "referralRule2": "One free month per invited friend. A refund, a chargeback or a payment that does not clear cancels that reward.",
+  "referralRule3": "Your own account, a second account of yours, or a payment made with the same payment method to create fake signups does not qualify.",
+  "referralRule4": "The free month is Basic. If you already pay for Basic or Pro, one month is added to your current renewal instead — you are never moved to a lower plan."
 }

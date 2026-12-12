@@ -5435,6 +5435,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Update'**
   String get languageUpdate;
+
+  /// No description provided for @referralTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite friends'**
+  String get referralTitle;
+
+  /// No description provided for @referralHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Give a friend a start. Get 1 month of Basic free.'**
+  String get referralHeadline;
+
+  /// No description provided for @referralBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite a friend to MTL Ledger. When their first payment clears our 7-day refund check, you get 1 free month of Basic.'**
+  String get referralBody;
+
+  /// No description provided for @referralYourCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Your invite code'**
+  String get referralYourCode;
+
+  /// No description provided for @referralCopyCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy code'**
+  String get referralCopyCode;
+
+  /// No description provided for @referralCopyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get referralCopyLink;
+
+  /// No description provided for @referralCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get referralCopied;
+
+  /// No description provided for @referralCopyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not copy. Try again.'**
+  String get referralCopyFailed;
+
+  /// No description provided for @referralInvited.
+  ///
+  /// In en, this message translates to:
+  /// **'Friends joined'**
+  String get referralInvited;
+
+  /// No description provided for @referralPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting on payment'**
+  String get referralPending;
+
+  /// No description provided for @referralEarned.
+  ///
+  /// In en, this message translates to:
+  /// **'Months earned'**
+  String get referralEarned;
+
+  /// No description provided for @referralPendingDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Payment received — unlocks in 1 day.} other{Payment received — unlocks in {count} days.}}'**
+  String referralPendingDays(int count);
+
+  /// No description provided for @referralPendingDue.
+  ///
+  /// In en, this message translates to:
+  /// **'A payment has cleared the refund check. Your free month is granted on the next daily run.'**
+  String get referralPendingDue;
+
+  /// No description provided for @referralLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not load your invite code just now.'**
+  String get referralLoadFailed;
+
+  /// No description provided for @referralHowItWorks.
+  ///
+  /// In en, this message translates to:
+  /// **'How it works'**
+  String get referralHowItWorks;
+
+  /// No description provided for @referralStep1.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your code or link with a friend.'**
+  String get referralStep1;
+
+  /// No description provided for @referralStep2.
+  ///
+  /// In en, this message translates to:
+  /// **'They sign up and choose a paid plan.'**
+  String get referralStep2;
+
+  /// No description provided for @referralStep3.
+  ///
+  /// In en, this message translates to:
+  /// **'After their payment clears the 7-day refund check, a free month is added to your account.'**
+  String get referralStep3;
+
+  /// No description provided for @referralRulesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'The rules'**
+  String get referralRulesTitle;
+
+  /// No description provided for @referralRule1.
+  ///
+  /// In en, this message translates to:
+  /// **'The friend must be a new account that signed up with your code, and must complete a first paid payment.'**
+  String get referralRule1;
+
+  /// No description provided for @referralRule2.
+  ///
+  /// In en, this message translates to:
+  /// **'One free month per invited friend. A refund, a chargeback or a payment that does not clear cancels that reward.'**
+  String get referralRule2;
+
+  /// No description provided for @referralRule3.
+  ///
+  /// In en, this message translates to:
+  /// **'Your own account, a second account of yours, or a payment made with the same payment method to create fake signups does not qualify.'**
+  String get referralRule3;
+
+  /// No description provided for @referralRule4.
+  ///
+  /// In en, this message translates to:
+  /// **'The free month is Basic. If you already pay for Basic or Pro, one month is added to your current renewal instead — you are never moved to a lower plan.'**
+  String get referralRule4;
 }
 
 class _AppLocalizationsDelegate
