@@ -41,7 +41,7 @@ const faq: FaqItem[] = [
   {
     question: 'Can it actually stop me trading?',
     answer:
-      'On Basic and Pro the daily stop guard runs inside MetaTrader 5 from the Android app, which is the only place the MT5 lock is supported. The soft lock clears resting orders and closes fills opened after your stop while the journal stays open; the hard lock, on Pro, closes the journal as well until the reset. It is a guard, not a guarantee — your firm’s own platform is still the final authority.',
+      'On Basic and Pro the MT5 lock runs on the Android app and arms inside MetaTrader 5. When your daily stop is reached, the guard removes resting orders and closes any position opened after the stop, and it holds until your next trading day starts. The soft lock leaves the journal open for review; the hard lock, on Pro, closes the journal in the app as well until the next trading day. The MT5 lock runs on Android only; set it and arm it in Rules → MT5 lock there.',
   },
   {
     question: 'Is the prop firm tracker available on the free plan?',
@@ -167,29 +167,30 @@ export default function PropFirmTrackerPage() {
         <div className="mx-auto max-w-3xl px-4">
           <h2 className="text-2xl font-bold text-white">When the number is not enough: the daily stop</h2>
           <p className="mt-2 text-sm leading-relaxed text-gray-400">
-            Knowing you are close to a breach and stopping are different skills. The daily stop guard runs
-            inside MetaTrader 5 from the Android app, the only place the MT5 lock is supported:
+            Knowing you are close to a breach and stopping are different skills. The MT5 lock runs
+            inside MetaTrader 5 from the Android app:
           </p>
           <ul className="mt-4 grid gap-2">
             <li className="flex gap-2 text-sm text-gray-300">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <span>
-                <span className="font-medium text-white">Soft lock</span> clears resting orders and closes
+                <span className="font-medium text-white">Soft lock</span> removes resting orders and closes
                 fills opened after your stop, and leaves the journal open for review.
               </span>
             </li>
             <li className="flex gap-2 text-sm text-gray-300">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <span>
-                <span className="font-medium text-white">Hard lock</span> (Pro) does the same and closes the
-                journal until the next reset, so the rest of the day is not a negotiation with yourself.
+                <span className="font-medium text-white">Hard lock</span> (Pro) applies the same MT5 guard and
+                closes the journal until the next trading day, so the rest of the day is not a negotiation
+                with yourself.
               </span>
             </li>
           </ul>
           <p className="mt-4 text-xs leading-relaxed text-gray-500">
-            Your firm’s platform enforces its own rules and is the final authority. The guard is a second
-            pair of hands, not a promise of compliance. The web sets the stop and closes the journal; it
-            cannot act inside a terminal.
+            The lock holds until your next trading day starts. Set it and arm it in Rules → MT5 lock on
+            the Android app; the lock runs on Android only, so the web journal stays open. Your firm’s
+            platform rules still apply to your account.
           </p>
         </div>
       </section>

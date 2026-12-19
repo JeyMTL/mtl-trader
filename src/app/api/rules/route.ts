@@ -154,11 +154,14 @@ export async function POST(req: Request) {
     if (body.lock_mode !== undefined && body.lock_mode !== null) {
       if (!['off', 'soft', 'hard'].includes(String(body.lock_mode))) {
         return NextResponse.json(
-          { error: 'lock_mode must be "off", "soft" or "hard".' },
+          { error: 'lock_mode must be "soft" or "hard".' },
           { status: 400 }
         )
       }
-      storedMode = String(body.lock_mode) as LockMode
+      // The journal-only mode is retired. An older client still sending `off`
+      // gets the soft lock, so a save cannot turn the MT5 lock off.
+      const requested = String(body.lock_mode)
+      storedMode = (requested === 'off' ? 'soft' : requested) as LockMode
       patch.lock_mode = storedMode
     }
 

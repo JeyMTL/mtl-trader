@@ -888,7 +888,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountWhenReached => 'When reached';
 
   @override
-  String get accountOff => 'Off';
+  String get accountOff => 'Not set';
 
   @override
   String get accountNoCap => 'No cap';
@@ -906,7 +906,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lockHard => 'Hard lock';
 
   @override
-  String get lockJournalOnly => 'Journal only';
+  String get lockJournalOnly => 'Journal guard';
 
   @override
   String get accountStopNone =>
@@ -914,11 +914,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountStopSoft =>
-      'After the stop, MetaTrader 5 on this phone is covered and the journal stays open. Reset from the banner.';
+      'After the stop, MetaTrader 5 on this phone is covered and the journal stays open for review. The lock clears at the start of your next trading day.';
 
   @override
   String get accountStopHard =>
-      'After the stop, the journal locks and the MT5 guard removes resting orders and closes any position opened after it. It clears at the start of your next trading day — a hard stop cannot be lifted.';
+      'After the stop, the journal locks and the MT5 guard removes resting orders and closes any position opened after it. The lock clears at the start of your next trading day.';
 
   @override
   String get accountStopOff =>
@@ -957,7 +957,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rulesDailyStopBody =>
-      'The loss budget and entry cap you commit to before the session. Leave both at 0 to switch the stop off.';
+      'The loss budget and entry cap you commit to before the session. When either is reached, the MT5 lock holds until your next trading day.';
 
   @override
   String get rulesLossBudget => 'Loss budget';
@@ -973,11 +973,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rulesSoftBlurb =>
-      'MT5 is covered on this phone. The journal stays open.';
+      'MT5 is covered on this phone: resting orders are removed and post-stop fills are closed. The journal stays open for review.';
 
   @override
   String get rulesHardBlurb =>
-      'The journal locks and the MT5 guard removes resting orders until tomorrow. No reset.';
+      'The journal locks and the MT5 guard removes resting orders and closes post-stop fills until your next trading day. No reset.';
 
   @override
   String get rulesSessions => 'Trading sessions';
@@ -1096,11 +1096,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lockHardBody =>
-      'Your MT5 guard removes resting orders while the day is locked and closes any position opened after the stop. It cannot stop a manual market order — only your broker can.';
+      'The MT5 lock is armed: the guard removes resting orders while the day is locked and closes any position opened after the stop. It holds until your next trading day.';
 
   @override
   String get lockHardBody2 =>
-      'A manual market order can still fill before any EA sees it — only the broker can stop that click. There is no release here: the lock clears at the start of your next trading day.';
+      'No reset and no early exit. The lock clears only when your next trading day starts, and the MT5 guard stays armed until then.';
 
   @override
   String get lockUnfreezeToday => 'Lift the stop';
@@ -1111,6 +1111,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get lockGreenDay =>
       'Reaching the stop is a green day. The trades you took before it are already in your journal.';
+
+  @override
+  String get lockSupportPrompt => 'Support us by rating the app';
 
   @override
   String get lockStopReached => 'Your daily stop is reached.';
@@ -1128,7 +1131,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lockSoftFrozen => 'Soft lock · guard active';
 
   @override
-  String get lockFreezerOff => 'Freezer is off — tap to turn it on';
+  String get lockFreezerOff => 'MT5 lock not armed — tap to finish setup';
 
   @override
   String get lockUnfreeze => 'Lift the stop';
@@ -1152,14 +1155,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lockInControlBody =>
-      'Both switches live in Android Settings and can be turned off at any time. The journal keeps working without them.';
+      'Both permissions live in Android Settings. The guard acts only when your daily stop is reached, never reads your screen, and sends nothing off the phone.';
 
   @override
-  String get lockFreezerTitle => 'Turn on the MT5 freezer?';
+  String get lockFreezerTitle => 'Enable the MT5 lock?';
 
   @override
   String get lockFreezerBody =>
-      'The freezer needs two Android permissions before it can cover MetaTrader 5 after your daily stop. Android will ask for each one on the next screen.';
+      'The MT5 lock needs two Android permissions before it can cover MetaTrader 5 when your daily stop is reached. Android will ask for each one on the next screen.';
 
   @override
   String get lockNotNow => 'Not now';
@@ -3274,6 +3277,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get lockMt5PhoneOnly =>
       'The MT5 lock is supported on this phone only: the web sets the stop and closes the journal, but cannot cover MetaTrader 5.';
+
+  @override
+  String get lockMt5Enforced =>
+      'The MT5 lock runs on this phone. Set the stop here or on the web; the phone holds MetaTrader 5 to it.';
 
   @override
   String get lockMt5Ready => 'Ready — both permissions granted.';

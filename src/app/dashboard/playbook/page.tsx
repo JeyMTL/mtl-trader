@@ -9,12 +9,9 @@ import {
   Loader2,
   Plus,
   Save,
-  ShieldAlert,
   Trash2,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { effectiveLockMode, normalizeLockMode, type LockMode } from '@/lib/daily-stop'
-import { hasProTools, type AccountState } from '@/lib/subscription'
 import { useToast } from '@/components/toast'
 import { publicErrorMessage } from '@/lib/errors'
 import {
@@ -43,24 +40,6 @@ import {
 
 const REMINDER_CHOICES = [15, 30, 45, 60, 90, 120]
 
-const LOCK_CHOICES: { value: LockMode; label: string; blurb: string }[] = [
-  {
-    value: 'off',
-    label: 'Journal only',
-    blurb: 'New entries are refused in the app. Nothing else changes.',
-  },
-  {
-    value: 'soft',
-    label: 'Soft lock',
-    blurb: 'The guard clears resting orders and closes fills opened after the stop. The journal stays open; lifting it needs a written reason, recorded on the day.',
-  },
-  {
-    value: 'hard',
-    label: 'Hard lock',
-    blurb: 'The same guard applies, and the journal closes completely until the reset.',
-  },
-]
-
 function newSession(index: number): TradingSession {
   return {
     id: `session-${Date.now()}-${index}`,
@@ -74,10 +53,9 @@ export default function PlaybookPage() {
   const { toast } = useToast()
   const [userId, setUserId] = useState<string | null>(null)
   const [timeZone, setTimeZone] = useState('UTC')
-  const [playbook, setPlaybook] = useState<Playbook>({ ...EMPTY_PLAYBOOK })
+  const [playbook, setPlaybook] = useState<Playbook>(() => ({ ...EMPTY_PLAYBOOK }))
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [proTools, setProTools] = useState(false)
   const [now, setNow] = useState(() => new Date())
   const remindedKey = useRef('')
 
@@ -92,11 +70,7 @@ export default function PlaybookPage() {
 
         const [playbookResult, profileResult] = await Promise.all([
           supabase.from('playbooks').select('*').eq('user_id', user.id).maybeSingle(),
-          supabase
-            .from('users')
-            .select('timezone, subscription_tier, subscription_status, trial_ends_at, current_period_end, max_trades')
-            .eq('id', user.id)
-            .maybeSingle(),
+          supabase.from('users').select('timezone').eq('id', user.id).maybeSingle(),
         ])
 
         const stored =
@@ -104,11 +78,6 @@ export default function PlaybookPage() {
           Intl.DateTimeFormat().resolvedOptions().timeZone ||
           'UTC'
         setTimeZone(stored)
-        // Hard lock is Pro. The server already treats a hard row on Basic as
-        // soft, so the page must not show a wall the account does not get.
-        const account = (profileResult.data ?? {}) as AccountState
-        const pro = hasProTools(account)
-        setProTools(pro)
 
         if (playbookResult.error) {
           toast(
@@ -124,10 +93,6 @@ export default function PlaybookPage() {
               reminderMinutes: playbookResult.data.reminder_minutes,
               remindersEnabled: playbookResult.data.reminders_enabled,
               notes: playbookResult.data.notes,
-              dailyLossLimit: playbookResult.data.daily_loss_limit,
-              maxTradesPerDay: playbookResult.data.max_trades_per_day,                lockMode: pro
-                  ? playbookResult.data.lock_mode
-                  : effectiveLockMode(normalizeLockMode(playbookResult.data.lock_mode), account),
             })
           )
         }
@@ -163,27 +128,6 @@ export default function PlaybookPage() {
     if (!userId) return
     setSaving(true)
     const cleaned = normalizePlaybook(playbook)
-
-    // The three settings that create the daily stop are server-owned: the route
-    // can see today's trades and refuses a looser rule while the stop holds. The
-    // columns are no longer writable from the client, so this is the only path.
-    const stopResponse = await fetch('/api/rules', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        daily_loss_limit: cleaned.dailyLossLimit,
-        max_trades_per_day: cleaned.maxTradesPerDay,
-        lock_mode: cleaned.lockMode,
-      }),
-    })
-    if (!stopResponse.ok) {
-      const payload = (await stopResponse.json().catch(() => null)) as { error?: string } | null
-      setSaving(false)
-      toast(payload?.error ?? 'Could not save your daily stop. Please try again.', {
-        tone: 'error',
-      })
-      return
-    }
 
     const { error } = await supabase.from('playbooks').upsert(
       {
@@ -433,118 +377,6 @@ export default function PlaybookPage() {
                 )
               })}
             </div>
-          </section>
-
-          {/* --------------------------------------------------- daily stop */}
-          <section className="rounded-xl border border-border bg-surface p-5">
-            <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-white">
-              <ShieldAlert className="h-4 w-4 text-gray-500" /> Daily stop
-            </h2>
-            <p className="mb-4 text-xs leading-relaxed text-gray-500">
-              The loss budget and entry cap you commit to before the session. Once either is
-              reached, the chosen lock applies for the rest of the local day. In MT5 both modes
-              do the same thing: the guard clears resting orders and closes any position opened
-              after the stop. A soft lock leaves the journal open; a hard lock closes it until
-              the reset. Neither can stop a manual click at the broker. The MT5 lock is supported
-              on the Android app only: this page sets the stop and closes the journal, but the
-              lock itself is applied on the phone. Measured in {timeZone.replace(/_/g, ' ')} time.
-              Leave both at 0 to switch it off.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block">
-                <span className="text-xs text-gray-500">Loss budget per day</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="10"
-                  inputMode="decimal"
-                  value={playbook.dailyLossLimit || ''}
-                  onChange={(event) =>
-                    setPlaybook((current) => ({
-                      ...current,
-                      dailyLossLimit: Number(event.target.value) || 0,
-                    }))
-                  }
-                  placeholder="e.g. 250"
-                  className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-white placeholder-gray-600 focus:border-primary focus:outline-none"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs text-gray-500">Max entries per day</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  inputMode="numeric"
-                  value={playbook.maxTradesPerDay || ''}
-                  onChange={(event) =>
-                    setPlaybook((current) => ({
-                      ...current,
-                      maxTradesPerDay: Number(event.target.value) || 0,
-                    }))
-                  }
-                  placeholder="e.g. 3"
-                  className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-white placeholder-gray-600 focus:border-primary focus:outline-none"
-                />
-              </label>
-            </div>
-            <div className="mt-4">
-              <span className="text-xs text-gray-500">When the stop is reached</span>
-              <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                {LOCK_CHOICES.map((choice) => {
-                  const selected = playbook.lockMode === choice.value
-                  const locked = choice.value === 'hard' && !proTools
-                  return (
-                    <button
-                      key={choice.value}
-                      type="button"
-                      onClick={() => {
-                        if (locked) {
-                          toast('Hard lock is part of Pro. Basic applies the soft lock.', {
-                            tone: 'info',
-                          })
-                          return
-                        }
-                        setPlaybook((current) => ({ ...current, lockMode: choice.value }))
-                      }}
-                      className={`rounded-lg border p-3 text-left transition ${
-                        selected
-                          ? 'border-primary bg-primary/10'
-                          : locked
-                            ? 'border-border bg-background opacity-60'
-                            : 'border-border bg-background hover:border-gray-600'
-                      }`}
-                    >
-                      <span
-                        className={`block text-xs font-semibold ${
-                          selected ? 'text-primary' : locked ? 'text-gray-400' : 'text-gray-300'
-                        }`}
-                      >
-                        {choice.label}
-                        {locked && <span className="ml-1 text-[9px] font-bold text-primary">PRO</span>}
-                      </span>
-                      <span className="mt-1 block text-[11px] leading-relaxed text-gray-500">
-                        {choice.blurb}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              {playbook.lockMode === 'hard' ? (
-                <p className="mt-2 text-[11px] leading-relaxed text-gray-500">
-                  Hard lock is supported on the Android app only: the phone holds the lock, and it
-                  keeps holding after you sign out. Pending orders are deleted while
-                  locked, and new fills are closed immediately. A market order fills before the
-                  lock can see it, so the broker — not the app — remains the only true block.
-                </p>
-              ) : null}
-            </div>
-            <p className="mt-3 text-[11px] leading-relaxed text-gray-500">
-              Reaching the stop is a green day, not a failure: the rule did its job. The Day Over
-              card records whether you stopped, and the trades taken afterwards are tagged
-              <span className="mx-1 font-mono text-gray-400">after_stop</span>
-              so their cost is visible in analytics.
-            </p>
           </section>
 
           {/* ---------------------------------------------------- sessions */}

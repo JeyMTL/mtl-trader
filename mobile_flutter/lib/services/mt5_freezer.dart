@@ -6,54 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// whether the phone is covered.
 ///
 /// The decision is still the server's. This bridge only carries the answer to
-/// the Android accessibility service, which covers MT5 until the day is
-/// unfrozen. A platform without the service simply ignores the calls, so the
-/// journal keeps working on iOS and on an Android build without the permission.
+/// the Android accessibility service, which covers MT5 until the day ends. A
+/// platform without the service simply ignores the calls, so the journal keeps
+/// working on iOS and on an Android build without the permission. There is no
+/// in-app switch to turn the cover off: it clears when the next trading day
+/// starts.
 class Mt5Freezer {
   static const MethodChannel _channel = MethodChannel('mtl/freezer');
-
-  /// Whether the trader wants MT5 covered at all.
-  ///
-  /// On by default: the service only ever acts on a lock the server has already
-  /// decided, so a trader who granted the permissions keeps the cover they
-  /// granted. Turning it off stops the app writing an active lock, and lifts a
-  /// soft cover that is up — but not a hard one: hard is the mode the trader
-  /// picked *because* it has no release of its own (S-11).
-  static const String _prefKey = 'mt5.lockEnabled';
-
-  static Future<bool> lockEnabled() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_prefKey) ?? true;
-  }
-
-  static Future<void> setLockEnabled(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefKey, enabled);
-    // The choice is recorded either way: with the switch off no new cover is
-    // written, so this takes effect from the next stop onwards.
-    if (enabled || await _hardCoverUp()) return;
-    // A soft cover is the switch's to lift: soft already has a release, and the
-    // recorded override is the version of it that leaves a reason behind.
-    await sync(active: false, force: true);
-  }
-
-  /// Whether a cover for a hard stop is up right now.
-  ///
-  /// The switch may record itself off while one is up, but it may not take the
-  /// cover down. The wall offers no release for hard because the trader chose
-  /// the mode that the terminal will not argue with; “turn the freezer off” in
-  /// the journal's settings would be that release from behind the wall. The way
-  /// out of a hard stop stays what the wall says it is: the day ending — plus
-  /// Android Settings, which the app cannot and does not try to prevent.
-  static Future<bool> _hardCoverUp() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_activeKey) != true) return false;
-    if (prefs.getBool(_hardKey) != true) return false;
-    final until = prefs.getInt(_untilKey) ?? 0;
-    // Zero means open-ended, which the service treats as covered until the app
-    // says otherwise, so it counts as up here too.
-    return until <= 0 || until > DateTime.now().millisecondsSinceEpoch;
-  }
 
   /// Where the lock is written, in the store the accessibility service reads.
   ///
@@ -69,8 +28,9 @@ class Mt5Freezer {
   ///
   /// A cover is not the session's to lift. Signing out used to clear it, and a
   /// sign-in to a fresh account cleared it on the next poll, which made "sign
-  /// out" the shortest way around a stop. The cover now answers only to the
-  /// account that set it, or to its day ending.
+  /// out" the shortest way around a stop. The cover answers only to the
+  /// account that set it, or to its day ending. The hard-lock wall offers no
+  /// sign-out control either.
   static const String _ownerKey = 'mt5.freeze.owner';
 
   /// Whether the cover that is up belongs to a hard stop.
@@ -84,9 +44,8 @@ class Mt5Freezer {
   /// stops covering MT5 even if the app is never opened again.
   ///
   /// [owner] is the account the server's answer belongs to, and it is what a
-  /// lift is checked against. [force] is for a lift the trader asked for
-  /// themselves — the override, or the cover's own switch — which applies
-  /// whatever is stored.
+  /// lift is checked against. [force] is for a lift that the server or an old
+  /// override asked for, which applies whatever is stored.
   static Future<void> sync({
     required bool active,
     DateTime? until,
@@ -123,12 +82,11 @@ class Mt5Freezer {
   /// Called from the FCM background handler, which runs with no UI and possibly
   /// with no journal process activity at all. The server only sends this once it
   /// has computed the same lock the app would have computed, so nothing is
-  /// decided here; the trader's own "cover MT5" switch is the one veto.
+  /// decided here.
   static Future<void> applyPush(Map<String, dynamic> data) async {
     if (data['kind'] != 'mt5_lock') return;
     final raw = '${data['active'] ?? ''}';
     final active = raw == '1' || raw.toLowerCase() == 'true';
-    if (active && !await lockEnabled()) return;
     // The account the server decided for, carried by the payload so a cover
     // installed with no journal running is still not another account's to lift.
     final owner = '${data['user'] ?? ''}'.trim();

@@ -41,6 +41,8 @@ export type PushKind =
   | 'session_soon'
   | 'daily_stop'
   | 'daily_stop_release'
+  | 'daily_recap'
+  | 'onboarding'
 
 /** How far ahead a trial ending counts as news. */
 const TRIAL_NOTICE_HOURS = 24
@@ -57,7 +59,11 @@ type Claim = 'claimed' | 'duplicate' | 'unavailable'
  * that case: without a record of what was already said, a sweep is a source of
  * duplicates, and a missing notification is the smaller failure.
  */
-async function claim(userId: string, kind: PushKind, eventKey: string): Promise<Claim> {
+export async function claimPushEvent(
+  userId: string,
+  kind: PushKind,
+  eventKey: string
+): Promise<Claim> {
   const { error } = await getAdminClient()
     .from('push_events')
     .insert({ user_id: userId, kind, event_key: eventKey })
@@ -74,7 +80,11 @@ async function claim(userId: string, kind: PushKind, eventKey: string): Promise<
 }
 
 /** Gives the claim back, so a send that delivered nothing can be tried again. */
-async function release(userId: string, kind: PushKind, eventKey: string): Promise<void> {
+export async function releasePushEvent(
+  userId: string,
+  kind: PushKind,
+  eventKey: string
+): Promise<void> {
   const { error } = await getAdminClient()
     .from('push_events')
     .delete()
@@ -102,15 +112,15 @@ async function pushOnce(
     silent?: boolean
   }
 ): Promise<boolean> {
-  if ((await claim(userId, kind, eventKey)) !== 'claimed') return false
+  if ((await claimPushEvent(userId, kind, eventKey)) !== 'claimed') return false
 
   try {
     const result = await sendPushToUser(userId, notification)
     if (result.sent > 0) return true
-    await release(userId, kind, eventKey)
+    await releasePushEvent(userId, kind, eventKey)
     return false
   } catch (error: unknown) {
-    await release(userId, kind, eventKey)
+    await releasePushEvent(userId, kind, eventKey)
     logEvent('error', 'push_events.send', { userId, kind, error })
     return false
   }
@@ -429,6 +439,8 @@ export async function sweepDailyStops(maxUsers = 200): Promise<number> {
  * the tables the lock path touches on every poll. A day is enough for a limit
  * window, and a week is more than a push key ever needs: a stop's key is the day
  * plus the lift it followed, so nothing older than today can be matched again.
+ * Onboarding rows are the exception: their `welcome` claim must outlive the
+ * guide window forever so a one-time welcome can never be sent twice.
  */
 export async function purgeOldState(
   now: Date = new Date()
@@ -442,7 +454,11 @@ export async function purgeOldState(
     logEvent('warn', 'push_events.purge_rate_limits', { error: limits.error.message })
   }
 
-  const events = await admin.from('push_events').delete({ count: 'exact' }).lt('created_at', weekAgo)
+  const events = await admin
+    .from('push_events')
+    .delete({ count: 'exact' })
+    .lt('created_at', weekAgo)
+    .neq('kind', 'onboarding')
   if (events.error) {
     logEvent('warn', 'push_events.purge_push_events', { error: events.error.message })
   }

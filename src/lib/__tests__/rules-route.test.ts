@@ -161,4 +161,16 @@ describe('POST /api/rules', () => {
     expect(result.status).toBe(400)
     expect(state.writes).toHaveLength(0)
   })
+
+  it('turns a request to switch the lock off into the soft lock', async () => {
+    state.playbook = { daily_loss_limit: 200, max_trades_per_day: 0, lock_mode: 'soft' }
+    state.trades = []
+
+    const result = await save({ lock_mode: 'off' })
+
+    expect(result.status).toBe(200)
+    expect(state.writes).toHaveLength(1)
+    expect(state.writes[0].payload.lock_mode).toBe('soft')
+    expect(result.body.mode).toBe('soft')
+  })
 })

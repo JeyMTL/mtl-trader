@@ -105,11 +105,31 @@ its database therefore fails visibly instead of quietly serving errors.
 
 ## Crons
 
-`vercel.json` schedules one job: billing reconciliation at 03:00 UTC.
+`vercel.json` schedules three daily jobs: billing reconciliation at 03:00 UTC,
+the notification sweep (`/api/cron/notify`) at 09:00 UTC and partner statements
+at 09:00 UTC. All three need `CRON_SECRET`.
 
-Vercel Cron on the Hobby plan may only run a job once a day, and that is enough:
-trading alerts are delivered by the mobile app as device-side notifications, so
-nothing on the web sends email and `/api/cron/notifications` no longer exists.
+Vercel Cron on the Hobby plan may only run a job once a day. That is why the
+daily recap email and the 7-day onboarding guide are part of the 09:00 UTC
+notify run: the recap summarises each account's own local yesterday and lands
+in the morning for most timezones, instead of firing at a separate evening hour
+per user. A day with no trades sends nothing, and a repeated run cannot send
+twice because the local day is claimed in `push_events`. The mobile app keeps
+its own device-side alerts.
+
+The welcome email does not wait for the cron: `/api/auth/signup` sends it as
+soon as the account exists, and the Flutter app calls that route after its own
+sign-up and Google sign-in. The notify run's onboarding step then sends one
+guide lesson per UTC day for the first 7 days after the welcome
+(`src/lib/onboarding-email.ts`), and acts as the fallback welcome for accounts created
+outside the signup route. Existing accounts created before 20 December 2026 get
+one welcome exception through 26 December 2026, then the same 7-day guide from
+the day after their welcome; onboarding claims are kept in `push_events` after
+the normal purge, so no welcome or lesson can be sent twice. Email needs `RESEND_API_KEY` and `EMAIL_FROM`; with
+either missing, the onboarding step reports `email_not_configured` and sends
+nothing. Set `EMAIL_FROM` to an address on the domain verified in Resend, for
+example `MTL Ledger <support@mtlledger.com>`; replies go to that address. The `onboarding` object in the notify response reports counts
+(`welcome`, `guides`, `failed`, `optedOut`).
 
 A cron that stops running does **not** fail the uptime probe — the probe only
 proves the app is reachable. The reconciliation cron is idempotent, so the safe

@@ -92,12 +92,16 @@
   "balanceFailed": "Could not save the balance: {error}",
   "@balanceUsed": {
     "placeholders": {
-      "date": {"type": "String"}
+      "date": {
+        "type": "String"
+      }
     }
   },
   "@balanceFailed": {
     "placeholders": {
-      "error": {"type": "String"}
+      "error": {
+        "type": "String"
+      }
     }
   },
   "bestTrade": "Best trade",
@@ -527,16 +531,16 @@
   "accountLossBudget": "Loss budget",
   "accountMaxEntries": "Max entries",
   "accountWhenReached": "When reached",
-  "accountOff": "Off",
+  "accountOff": "Not set",
   "accountNoCap": "No cap",
   "accountLoadingRules": "Loading your rules…",
   "accountEditRules": "Edit rules and daily stop",
   "lockSoft": "Soft lock",
   "lockHard": "Hard lock",
-  "lockJournalOnly": "Journal only",
+  "lockJournalOnly": "Journal guard",
   "accountStopNone": "No stop is set yet. Add a loss budget or an entry cap and the day ends when it is reached.",
-  "accountStopSoft": "After the stop, MetaTrader 5 on this phone is covered and the journal stays open. Reset from the banner.",
-  "accountStopHard": "After the stop, the journal locks and the MT5 guard removes resting orders and closes any position opened after it. It clears at the start of your next trading day — a hard stop cannot be lifted.",
+  "accountStopSoft": "After the stop, MetaTrader 5 on this phone is covered and the journal stays open for review. The lock clears at the start of your next trading day.",
+  "accountStopHard": "After the stop, the journal locks and the MT5 guard removes resting orders and closes any position opened after it. The lock clears at the start of your next trading day.",
   "accountStopOff": "After the stop, the journal refuses new entries until the next trading day.",
   "rulesIntro": "The checklist you trade by, the days and sessions it applies to, and the stop that ends the day.",
   "rulesYourRules": "Your rules",
@@ -547,13 +551,13 @@
   "rulesDays": "Days you trade",
   "rulesDaysBody": "Reminders only fire on these days. Trading outside them is usually the leak.",
   "rulesDailyStop": "Daily stop",
-  "rulesDailyStopBody": "The loss budget and entry cap you commit to before the session. Leave both at 0 to switch the stop off.",
+  "rulesDailyStopBody": "The loss budget and entry cap you commit to before the session. When either is reached, the MT5 lock holds until your next trading day.",
   "rulesLossBudget": "Loss budget",
   "rulesMaxEntries": "Max entries",
   "rulesWhenReached": "When the stop is reached",
   "rulesJournalOnlyBlurb": "New entries are refused in the app.",
-  "rulesSoftBlurb": "MT5 is covered on this phone. The journal stays open.",
-  "rulesHardBlurb": "The journal locks and the MT5 guard removes resting orders until tomorrow. No reset.",
+  "rulesSoftBlurb": "MT5 is covered on this phone: resting orders are removed and post-stop fills are closed. The journal stays open for review.",
+  "rulesHardBlurb": "The journal locks and the MT5 guard removes resting orders and closes post-stop fills until your next trading day. No reset.",
   "rulesSessions": "Trading sessions",
   "rulesSessionsBody": "The windows you actually sit down for. A session that ends before it starts is treated as overnight.",
   "rulesNoSessions": "No sessions yet. Add the window you trade in.",
@@ -608,25 +612,26 @@
   "lockAfterStop": "AFTER STOP",
   "lockResetsNext": "Resets at the next session",
   "lockResetsAt": "Resets {clock} · {countdown}",
-  "lockHardBody": "Your MT5 guard removes resting orders while the day is locked and closes any position opened after the stop. It cannot stop a manual market order — only your broker can.",
-  "lockHardBody2": "A manual market order can still fill before any EA sees it — only the broker can stop that click. There is no release here: the lock clears at the start of your next trading day.",
+  "lockHardBody": "The MT5 lock is armed: the guard removes resting orders while the day is locked and closes any position opened after the stop. It holds until your next trading day.",
+  "lockHardBody2": "No reset and no early exit. The lock clears only when your next trading day starts, and the MT5 guard stays armed until then.",
   "lockUnfreezeToday": "Lift the stop",
   "lockUnfreezing": "Lifting…",
   "lockGreenDay": "Reaching the stop is a green day. The trades you took before it are already in your journal.",
+  "lockSupportPrompt": "Support us by rating the app",
   "lockStopReached": "Your daily stop is reached.",
   "lockBudgetMessage": "Daily loss budget reached: {used} of {limit}.",
   "lockSoftReached": "The daily stop is reached · the journal stays open",
   "lockSoftFrozen": "Soft lock · guard active",
-  "lockFreezerOff": "Freezer is off — tap to turn it on",
+  "lockFreezerOff": "MT5 lock not armed — tap to finish setup",
   "lockUnfreeze": "Lift the stop",
   "lockA11yService": "Accessibility service",
   "lockA11yServiceBody": "Android shows MTL Ledger which app is in front. It never reads what is on the screen, and nothing is sent off the phone.",
   "lockOverlay": "Display over other apps",
   "lockOverlayBody": "Lets the journal draw the cover on top of MetaTrader 5 while the day is frozen. No other app is covered.",
   "lockInControl": "You stay in control",
-  "lockInControlBody": "Both switches live in Android Settings and can be turned off at any time. The journal keeps working without them.",
-  "lockFreezerTitle": "Turn on the MT5 freezer?",
-  "lockFreezerBody": "The freezer needs two Android permissions before it can cover MetaTrader 5 after your daily stop. Android will ask for each one on the next screen.",
+  "lockInControlBody": "Both permissions live in Android Settings. The guard acts only when your daily stop is reached, never reads your screen, and sends nothing off the phone.",
+  "lockFreezerTitle": "Enable the MT5 lock?",
+  "lockFreezerBody": "The MT5 lock needs two Android permissions before it can cover MetaTrader 5 when your daily stop is reached. Android will ask for each one on the next screen.",
   "lockNotNow": "Not now",
   "lockAgree": "Agree",
   "lockDialogTitle": "Lift the stop — once today",
@@ -1876,6 +1881,7 @@
   "lockMt5Title": "MT5 lock",
   "lockMt5Body": "Covers MetaTrader 5 on this phone when the stop fires.",
   "lockMt5PhoneOnly": "The MT5 lock is supported on this phone only: the web sets the stop and closes the journal, but cannot cover MetaTrader 5.",
+  "lockMt5Enforced": "The MT5 lock runs on this phone. Set the stop here or on the web; the phone holds MetaTrader 5 to it.",
   "lockMt5Ready": "Ready — both permissions granted.",
   "lockMt5NeedsA11y": "Accessibility service not allowed yet",
   "lockMt5NeedsOverlay": "Display over other apps not allowed yet",

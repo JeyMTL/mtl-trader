@@ -112,7 +112,7 @@ describe('evaluateSettingsChange', () => {
     expect(result.allowed).toBe(true)
   })
 
-  it('refuses loosening under a soft stop too, because the override is the way out', () => {
+  it('refuses loosening under a soft stop too, because the stop still holds', () => {
     const result = verdict({
       current: rules(200),
       mode: 'soft',
@@ -120,10 +120,11 @@ describe('evaluateSettingsChange', () => {
       proposed: { limit: 500, maxTrades: 0, mode: 'soft' },
     })
     expect(result.allowed).toBe(false)
-    expect(result.message).toMatch(/override/i)
+    expect(result.message).toMatch(/cannot be loosened/i)
+    expect(result.message).not.toMatch(/override/i)
   })
 
-  it('allows the edit after a written override, when the stop is lifted', () => {
+  it('allows the edit after an older recorded override, when the stop is lifted', () => {
     const result = verdict({
       current: rules(200),
       mode: 'soft',

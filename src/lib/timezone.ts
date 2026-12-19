@@ -118,3 +118,22 @@ export function zonedDayBounds(
     end,
   }
 }
+
+/**
+ * The local calendar day before the one containing `date`.
+ *
+ * This walks one local day back from the start of today, not 24 hours back from
+ * `date`: around a DST change those two differ, and at 00:30 on the day after
+ * spring-forward "24 hours ago" is two calendar days back. Going 12 hours before
+ * local midnight always lands inside the previous day, whose length is 23 to 25
+ * hours, so the month and year rollovers stay correct too.
+ */
+export function previousLocalDay(
+  date: Date,
+  timeZone: string | null = 'UTC'
+): { key: string; start: Date; end: Date } {
+  const tz = normalizeTimeZone(timeZone)
+  const today = zonedDayBounds(date, tz)
+  const previousNoon = new Date(today.start.getTime() - 12 * 60 * 60 * 1000)
+  return zonedDayBounds(previousNoon, tz)
+}

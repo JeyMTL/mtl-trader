@@ -156,8 +156,7 @@ export default function SyncPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">MT5 Auto Sync</h1>
           <p className="text-gray-400 mt-1">
-            Sync closed trades from your own MT5 terminal. The daily stop lock is applied by the
-            Android app.
+            Sync closed trades from your own MT5 terminal.
           </p>
         </div>
 
@@ -229,34 +228,11 @@ export default function SyncPage() {
         <p className="text-gray-400 mt-1">
           {MT5_HOSTED_SYNC_ENABLED
             ? 'Connect your MT5 account once and every closed trade lands here — from a phone, no PC needed'
-            : 'Sync closed trades from your own MT5 terminal. The daily stop lock is applied by the Android app.'}
+            : 'Sync closed trades from your own MT5 terminal.'}
         </p>
       </div>
 
       {MT5_HOSTED_SYNC_ENABLED ? <BrokerConnect /> : null}
-
-      <div className="rounded-xl border border-border bg-surface p-5">
-        <h2 className="text-lg font-semibold text-white">Daily stop guard — soft and hard</h2>
-        <p className="mt-2 text-sm leading-relaxed text-gray-400">
-          Set a daily loss limit in Rules and the MT5 guard carries it into your terminal.
-          The MT5 lock is supported on the Android app only: the web sets the stop and closes the
-          journal, but the lock itself is applied on the phone. Both modes act the same way in MT5. A{' '}
-          <strong className="text-gray-300">soft lock</strong> keeps the journal open, so you
-          can lift it only by writing down why. A{' '}
-          <strong className="text-gray-300">hard lock</strong> also closes the journal until
-          the next trading day. While locked, the guard deletes resting orders and closes any
-          position opened after the limit was hit. It cannot block a manual market-order click
-          — that fills before the terminal reports it — and it only stops another expert
-          advisor that checks it first. If the journal cannot be reached for five minutes,
-          the lock releases so an outage cannot trap you in a position.
-        </p>
-        <Link
-          href="/dashboard/playbook"
-          className="mt-3 inline-flex text-sm font-medium text-primary hover:text-primary-light"
-        >
-          Choose the lock in Rules
-        </Link>
-      </div>
 
       {/* The manual route stays available for traders who run their own
           terminal, but it is folded away: the hosted connection above needs no
@@ -275,8 +251,7 @@ export default function SyncPage() {
           <div>
             <h2 className="text-lg font-semibold text-white">MT5 Expert Advisor</h2>
             <p className="text-sm text-gray-400">
-              Syncs closed trades from a desktop terminal. The daily stop lock is supported on the
-              Android app only, not from here.
+              Syncs closed trades from a desktop terminal.
             </p>
           </div>
         </div>
@@ -396,7 +371,7 @@ export default function SyncPage() {
           <div>
             <h2 className="text-lg font-semibold text-white">Running the Python agent yourself</h2>
             <p className="text-sm text-gray-400">
-              Syncs trades only. The MT5 lock is applied by the Android app, not by a desktop agent.
+              Syncs trades from your own terminal.
             </p>
           </div>
         </div>

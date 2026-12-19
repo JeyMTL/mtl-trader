@@ -70,7 +70,7 @@ export const PLANS: SubscriptionPlan[] = [
       'Unlimited trades and unlimited history',
       'Journal with photos, voice notes, tags, setups and mistakes',
       'MT5 auto sync, from the hosted agent or your own terminal with a sync token',
-      'Daily stop with the soft lock (Android app): the guard clears resting orders and closes fills opened after the stop; the journal stays open',
+      'Daily stop with the soft MT5 lock (Android app): the guard clears resting orders and closes fills opened after the stop; the journal stays open',
       'Time edge: the sessions and weekdays your results actually come from',
       "Setup matrix: each setup's win rate and expectancy by session and symbol",
       'Dashboard: equity curve, P&L calendar, daily and monthly results',
@@ -88,7 +88,7 @@ export const PLANS: SubscriptionPlan[] = [
     max_trades: -1,
     features: [
       'Everything in Basic',
-      'Daily stop with the hard lock (Android app): the same guard, and the journal closes until the reset',
+      'Daily stop with the hard MT5 lock (Android app): the same guard, and the journal closes until your next trading day',
       '40 AI journal reviews a month, written from your own logged trades',
       'Backtester with saved runs, simulating past sessions only',
       'Write your own entry and exit rules, then test them on past sessions',

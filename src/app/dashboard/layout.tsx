@@ -41,7 +41,6 @@ import {
   MT5_SYNC_ENABLED,
 } from '@/lib/features'
 import { Logo } from '@/components/logo'
-import LockGate from '@/components/lock-gate'
 import { Avatar } from '@/components/avatar'
 import { LanguagePicker } from '@/components/language-picker'
 import { useBackButton, useHaptics } from '@/hooks/useCapacitor'
@@ -561,9 +560,6 @@ export default function DashboardLayout({
           </button>
         </div>
       </nav>
-
-      {/* The soft/hard daily stop sits above every journal route. */}
-      <LockGate />
 
       {/* Mobile More sheet */}
       {sheetOpen && (

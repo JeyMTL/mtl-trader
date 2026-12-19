@@ -35,7 +35,7 @@ const FAQ = [
   },
   {
     q: 'What is the difference between a soft lock and a hard lock?',
-    a: 'Both are set in Rules with your daily loss limit. In MT5 the two behave the same: while locked, the guard deletes resting orders and closes any position opened after the limit was hit. The difference is the journal. A soft lock, which every paid plan includes, leaves it open, and can be lifted once a day by writing down a reason that is stored with the day; the stop then re-arms on trades taken after the lift with the same budget, and stays closed for the rest of the day if that is lost too. A hard lock, sold with Pro, closes the journal until the next trading day. Two limits are worth knowing: the guard cannot block a manual market-order click, which fills before the terminal reports it, and it only stops another expert advisor that checks it first. If the journal cannot be reached for five minutes, the lock releases, so an outage can never leave you unable to close a position. The MT5 side — deleting resting orders and closing post-stop fills — is supported on the Android app only; the web sets the stop and closes the journal, but cannot act inside a terminal.',
+    a: 'The MT5 lock runs on the Android app only. Open Rules → MT5 lock there, set your daily loss limit and entry cap, and choose Soft lock or Hard lock. When a limit is reached, the guard removes resting orders and closes any position opened after the stop, and it holds until your next trading day starts. A soft lock, which every paid plan includes, keeps the journal open for review. A hard lock, sold with Pro, applies the same MT5 guard and also closes the journal in the app until the next trading day, with no reset. The web journal stays open; set and arm the lock on your Android phone.',
   },
   {
     q: 'What is the market view?',
@@ -59,7 +59,7 @@ const FAQ = [
   },
   {
     q: 'What are the two ways to sync MT5?',
-    a: 'Right now there is one way: your own terminal. Install the guard EA, paste the sync token from the sync page into its inputs, and allow this site under Tools → Options → Expert Advisors → “Allow WebRequest for listed URL”. The guard syncs closed trades and enforces the daily stop set in Rules. The phone-only connection (where you hand over an investor password and our supervisor connects for you) is not open yet, because it needs a host we do not run — a phone cannot run an expert advisor.',
+    a: 'Right now there is one way: your own terminal. Install the sync EA, paste the sync token from the sync page into its inputs, and allow this site under Tools → Options → Expert Advisors → “Allow WebRequest for listed URL”. The EA syncs your closed trades into the journal. The phone-only connection (where you hand over an investor password and our supervisor connects for you) is not open yet, because it needs a host we do not run — a phone cannot run an expert advisor.',
   },
   {
     q: 'Which languages does the app support?',

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
@@ -64,6 +66,51 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// Tells the website that a new auth account exists so it can send the
+  /// welcome email at once (and keep the trial and referral attribution in
+  /// step). The app signs up straight against Supabase, which the web signup
+  /// route never sees. Fire and forget: the account already exists, and a
+  /// failed call must never turn a successful sign-up into an error. The daily
+  /// email sweep sends the welcome to any account this did not reach.
+  static void _announceSignup({
+    required String userId,
+    required String email,
+    String? fullName,
+    String? ref,
+  }) {
+    final base = AppConfig.apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+    if (userId.isEmpty || email.isEmpty || !base.startsWith('http')) return;
+    () async {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 4);
+      try {
+        final request = await client
+            .postUrl(Uri.parse('$base/api/auth/signup'))
+            .timeout(const Duration(seconds: 4));
+        request.headers.contentType = ContentType.json;
+        request.add(
+          utf8.encode(
+            jsonEncode({
+              'userId': userId,
+              'email': email,
+              if (fullName != null && fullName.trim().isNotEmpty)
+                'fullName': fullName.trim(),
+              if (ref != null) 'ref': ref,
+            }),
+          ),
+        );
+        final response = await request.close().timeout(
+          const Duration(seconds: 4),
+        );
+        await response.drain<void>();
+      } catch (_) {
+        // Offline or a server error: the auth account is what matters.
+      } finally {
+        client.close(force: true);
+      }
+    }();
+  }
+
   /// `GoogleSignIn.initialize` must run exactly once per process, and a retry
   /// after a cancelled sheet reuses the same instance.
   static bool _googleReady = false;
@@ -104,10 +151,21 @@ class _LoginScreenState extends State<LoginScreen> {
       final idToken = await _nativeGoogleIdToken();
       if (idToken != null) {
         // AuthGate reacts to the auth state change and swaps this screen out.
-        await Supabase.instance.client.auth.signInWithIdToken(
-          provider: OAuthProvider.google,
-          idToken: idToken,
-        );
+        final response = await Supabase.instance.client.auth
+            .signInWithIdToken(
+              provider: OAuthProvider.google,
+              idToken: idToken,
+            );
+        final user = response.user;
+        if (user != null) {
+          _announceSignup(
+            userId: user.id,
+            email: user.email ?? '',
+            fullName:
+                user.userMetadata?['full_name'] as String? ??
+                user.userMetadata?['name'] as String?,
+          );
+        }
         return;
       }
 
@@ -204,6 +262,13 @@ class _LoginScreenState extends State<LoginScreen> {
         // Attribution happens on the auth insert, so the code has done its job
         // whether or not a session came back.
         await ReferralCode.remember(null);
+        if (response.user != null) {
+          _announceSignup(
+            userId: response.user!.id,
+            email: response.user!.email ?? _email.text.trim(),
+            ref: referralCode,
+          );
+        }
         if (!mounted) return;
         if (response.session == null) {
           setState(() {

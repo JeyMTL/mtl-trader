@@ -10,6 +10,7 @@ import {
   type StatementNumbers,
 } from '@/lib/partner-statement'
 import { referralPath } from '@/lib/referral'
+import { publicAppUrl } from '@/lib/public-url'
 
 /**
  * The monthly partner statement.
@@ -33,8 +34,6 @@ import { referralPath } from '@/lib/referral'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || 'https://mtlledger.com').replace(/\/+$/, '')
 
 export async function GET(req: Request) {
   try {
@@ -172,11 +171,12 @@ export async function GET(req: Request) {
         continue
       }
 
+      const appUrl = publicAppUrl()
       const message = buildPartnerStatement({
         displayName: String(affiliate.display_name ?? code),
         code,
-        link: `${APP_URL}${referralPath(code)}`,
-        dashboardUrl: `${APP_URL}/partners`,
+        link: `${appUrl}${referralPath(code)}`,
+        dashboardUrl: `${appUrl}/partners`,
         period,
         commissionPct: Number(affiliate.commission_pct ?? 0),
         numbers,

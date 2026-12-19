@@ -173,7 +173,7 @@ async function main() {
 
   if (!fromDomain) {
     bad('EMAIL_FROM contains an address')
-    hint('For example: EMAIL_FROM=MTL Ledger Partners <partners@mtlledger.com>')
+    hint('For example: EMAIL_FROM=MTL Ledger <support@mtlledger.com>')
     return
   }
   ok('EMAIL_FROM contains an address', `@${fromDomain}`)

@@ -4,8 +4,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// The soft lock's cover has to engage while the journal is not running, so the
 /// server's push writes the same preference the accessibility service reads.
-/// These pin the three things that make that safe: the day end travels with the
-/// message, a lift always applies, and the trader's own switch still vetoes.
+/// These pin the things that make that safe: the day end travels with the
+/// message, a lift always applies, and there is no in-app switch that can veto
+/// a cover.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -30,8 +31,12 @@ void main() {
     expect(await until(), DateTime.utc(2026, 11, 29).millisecondsSinceEpoch);
   });
 
-  test('a lift applies whatever the trader had chosen', () async {
-    await Mt5Freezer.setLockEnabled(false);
+  test('a lift always applies and clears the cover', () async {
+    await Mt5Freezer.applyPush(<String, dynamic>{
+      'kind': 'mt5_lock',
+      'active': '1',
+      'until': '2026-11-29T00:00:00.000Z',
+    });
     await Mt5Freezer.applyPush(<String, dynamic>{
       'kind': 'mt5_lock',
       'active': '0',
@@ -42,15 +47,17 @@ void main() {
     expect(await until(), 0);
   });
 
-  test('a trader who turned the cover off is not covered by a push', () async {
-    await Mt5Freezer.setLockEnabled(false);
+  test('a stored value from the old cover switch cannot veto a push', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'mt5.lockEnabled': false,
+    });
     await Mt5Freezer.applyPush(<String, dynamic>{
       'kind': 'mt5_lock',
       'active': '1',
       'until': '2026-11-29T00:00:00.000Z',
     });
 
-    expect(await active(), isFalse);
+    expect(await active(), isTrue);
   });
 
   test('ignores every other message the phone receives', () async {
@@ -62,8 +69,9 @@ void main() {
   });
 
   /// The cover is not the session's to lift. Signing out used to clear it, and
-  /// a fresh account signing in cleared it on the next poll — one tap on the
-  /// hard-lock wall's own sign-out button away from an open MetaTrader.
+  /// a fresh account signing in cleared it on the next poll — one tap away from
+  /// an open MetaTrader. The wall no longer offers that tap, and the cover still
+  /// outlives the session as a second line of defence.
   group('a cover outlives the session that wrote it', () {
     // The day's end, still ahead: the cover is live while these run.
     final dayEnd = DateTime.now().add(const Duration(hours: 8));
@@ -106,7 +114,7 @@ void main() {
     test('an explicit lift is never refused', () async {
       await cover('user-a');
 
-      // The trader's own switch, or a recorded override the server accepted.
+      // A lift the server asked for, or an old override it accepted.
       await Mt5Freezer.sync(active: false, owner: 'user-b', force: true);
 
       expect(await active(), isFalse);
@@ -153,11 +161,7 @@ void main() {
       expect(await owner(), 'user-a');
     });
 
-    Future<bool> coverSwitch() async =>
-        (await SharedPreferences.getInstance()).getBool('mt5.lockEnabled') ??
-        true;
-
-    test('the cover switch does not lift a hard stop', () async {
+    test('a server-side lift still clears a hard cover', () async {
       await Mt5Freezer.sync(
         active: true,
         until: dayEnd,
@@ -165,49 +169,7 @@ void main() {
         hard: true,
       );
 
-      await Mt5Freezer.setLockEnabled(false);
-
-      // The choice is recorded — no new cover from the next stop on — but hard
-      // is the mode with no release of its own, and the switch would be one.
-      expect(await coverSwitch(), isFalse);
-      expect(await active(), isTrue);
-    });
-
-    test('a push-installed hard cover is just as firm', () async {
-      await Mt5Freezer.applyPush(<String, dynamic>{
-        'kind': 'mt5_lock',
-        'active': '1',
-        'until': dayEnd.toIso8601String(),
-        'mode': 'hard',
-        'user': 'user-a',
-      });
-
-      await Mt5Freezer.setLockEnabled(false);
-
-      expect(await active(), isTrue);
-    });
-
-    test('the cover switch still lifts a soft stop', () async {
-      await cover('user-a');
-
-      await Mt5Freezer.setLockEnabled(false);
-
-      // Soft is the mode with a way out, and the switch is the cheaper version
-      // of the recorded override.
-      expect(await coverSwitch(), isFalse);
-      expect(await active(), isFalse);
-    });
-
-    test('a recorded override still lifts a hard cover', () async {
-      await Mt5Freezer.sync(
-        active: true,
-        until: dayEnd,
-        owner: 'user-a',
-        hard: true,
-      );
-
-      // What the gate writes after the server accepted an override. Hard
-      // refuses one server-side; if it ever answers yes, the phone obeys.
+      // Used when the rule is removed on a day that is no longer stopped.
       await Mt5Freezer.sync(active: false, force: true);
 
       expect(await active(), isFalse);

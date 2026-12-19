@@ -2,7 +2,6 @@ import { createServerSupabase, requireServerUser } from '@/lib/supabase-server'
 import { logEvent } from '@/lib/log'
 import { DashboardView, type DashboardRecentTrade } from '@/components/dashboard-view'
 import { PropCompliance } from '@/components/prop-compliance'
-import DayOver from '@/components/day-over'
 import {
   EMPTY_SUMMARY,
   EMPTY_TIME_STATS,
@@ -116,7 +115,6 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-4 lg:space-y-5">
-      <DayOver />
       <PropCompliance />
       <DashboardView
         summary={summary}

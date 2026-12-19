@@ -8,7 +8,9 @@
  * Unconfigured is a first-class state, not an error: with no `RESEND_API_KEY` or
  * `EMAIL_FROM`, `emailConfigured()` is false and the cron route reports that it
  * is turned off instead of failing every partner every month. Set both to turn
- * the statements on; nothing else in the app sends email today.
+ * email on: the app sends partner statements, the morning daily recap
+ * (`src/lib/daily-recap.ts`), and the welcome email with the 7-day journal
+ * guide (`src/lib/onboarding-email.ts`).
  */
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails'

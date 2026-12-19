@@ -30,6 +30,8 @@ interface UserProfile {
   avatar_url: string
   timezone: string
   currency: string
+  notifications_email: boolean
+  notifications_daily: boolean
   notifications_monthly_overview: boolean
 }
 
@@ -67,6 +69,8 @@ export default function SettingsPage() {
     avatar_url: '',
     timezone: 'UTC',
     currency: 'USD',
+    notifications_email: true,
+    notifications_daily: true,
     notifications_monthly_overview: true,
   })
   const [profileLoading, setProfileLoading] = useState(true)
@@ -101,6 +105,8 @@ export default function SettingsPage() {
         email: userData.email || user.email || '',
         timezone: userData.timezone || 'UTC',
         currency: userData.currency || 'USD',
+        notifications_email: userData.notifications_email ?? true,
+        notifications_daily: userData.notifications_daily ?? true,
         notifications_monthly_overview: userData.notifications_monthly_overview ?? true,
         // Stored on the auth record: no schema change, and it survives a
         // profile row being recreated by the signup route.
@@ -221,6 +227,8 @@ export default function SettingsPage() {
     const { error } = await supabase
       .from('users')
       .update({
+        notifications_email: profile.notifications_email,
+        notifications_daily: profile.notifications_daily,
         notifications_monthly_overview: profile.notifications_monthly_overview,
       })
       .eq('id', userId)
@@ -833,11 +841,15 @@ export default function SettingsPage() {
               <h2 className="text-lg font-semibold text-white">Notifications</h2>
               <p className="text-sm text-gray-400">
                 Trade alerts are delivered by the mobile app. Open the app, then Account → Alerts to
-                turn them on or send a test.
+                turn them on or send a test. The daily recap is a short email that arrives the
+                morning after a day with trades. New accounts also get a welcome email, then one
+                short guide email a day for the first 7 days.
               </p>
               
               <div className="space-y-4">
                 {[
+                  { key: 'notifications_email' as const, label: 'Email notifications', description: 'Welcome guide emails and the daily recap. Turn this off to stop all app email' },
+                  { key: 'notifications_daily' as const, label: 'Daily recap email', description: 'One email each morning about yesterday\'s trades, the result and the trades still missing a note' },
                   { key: 'notifications_monthly_overview' as const, label: 'Monthly trade overview', description: 'Show my monthly performance overview on the dashboard' },
                 ].map((item) => (
                   <div key={item.key} className="flex items-center justify-between py-3 border-b border-border last:border-0">

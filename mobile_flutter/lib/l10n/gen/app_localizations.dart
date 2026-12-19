@@ -1550,7 +1550,7 @@ abstract class AppLocalizations {
   /// No description provided for @accountOff.
   ///
   /// In en, this message translates to:
-  /// **'Off'**
+  /// **'Not set'**
   String get accountOff;
 
   /// No description provided for @accountNoCap.
@@ -1586,7 +1586,7 @@ abstract class AppLocalizations {
   /// No description provided for @lockJournalOnly.
   ///
   /// In en, this message translates to:
-  /// **'Journal only'**
+  /// **'Journal guard'**
   String get lockJournalOnly;
 
   /// No description provided for @accountStopNone.
@@ -1598,13 +1598,13 @@ abstract class AppLocalizations {
   /// No description provided for @accountStopSoft.
   ///
   /// In en, this message translates to:
-  /// **'After the stop, MetaTrader 5 on this phone is covered and the journal stays open. Reset from the banner.'**
+  /// **'After the stop, MetaTrader 5 on this phone is covered and the journal stays open for review. The lock clears at the start of your next trading day.'**
   String get accountStopSoft;
 
   /// No description provided for @accountStopHard.
   ///
   /// In en, this message translates to:
-  /// **'After the stop, the journal locks and the MT5 guard removes resting orders and closes any position opened after it. It clears at the start of your next trading day — a hard stop cannot be lifted.'**
+  /// **'After the stop, the journal locks and the MT5 guard removes resting orders and closes any position opened after it. The lock clears at the start of your next trading day.'**
   String get accountStopHard;
 
   /// No description provided for @accountStopOff.
@@ -1670,7 +1670,7 @@ abstract class AppLocalizations {
   /// No description provided for @rulesDailyStopBody.
   ///
   /// In en, this message translates to:
-  /// **'The loss budget and entry cap you commit to before the session. Leave both at 0 to switch the stop off.'**
+  /// **'The loss budget and entry cap you commit to before the session. When either is reached, the MT5 lock holds until your next trading day.'**
   String get rulesDailyStopBody;
 
   /// No description provided for @rulesLossBudget.
@@ -1700,13 +1700,13 @@ abstract class AppLocalizations {
   /// No description provided for @rulesSoftBlurb.
   ///
   /// In en, this message translates to:
-  /// **'MT5 is covered on this phone. The journal stays open.'**
+  /// **'MT5 is covered on this phone: resting orders are removed and post-stop fills are closed. The journal stays open for review.'**
   String get rulesSoftBlurb;
 
   /// No description provided for @rulesHardBlurb.
   ///
   /// In en, this message translates to:
-  /// **'The journal locks and the MT5 guard removes resting orders until tomorrow. No reset.'**
+  /// **'The journal locks and the MT5 guard removes resting orders and closes post-stop fills until your next trading day. No reset.'**
   String get rulesHardBlurb;
 
   /// No description provided for @rulesSessions.
@@ -1910,13 +1910,13 @@ abstract class AppLocalizations {
   /// No description provided for @lockHardBody.
   ///
   /// In en, this message translates to:
-  /// **'Your MT5 guard removes resting orders while the day is locked and closes any position opened after the stop. It cannot stop a manual market order — only your broker can.'**
+  /// **'The MT5 lock is armed: the guard removes resting orders while the day is locked and closes any position opened after the stop. It holds until your next trading day.'**
   String get lockHardBody;
 
   /// No description provided for @lockHardBody2.
   ///
   /// In en, this message translates to:
-  /// **'A manual market order can still fill before any EA sees it — only the broker can stop that click. There is no release here: the lock clears at the start of your next trading day.'**
+  /// **'No reset and no early exit. The lock clears only when your next trading day starts, and the MT5 guard stays armed until then.'**
   String get lockHardBody2;
 
   /// No description provided for @lockUnfreezeToday.
@@ -1936,6 +1936,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reaching the stop is a green day. The trades you took before it are already in your journal.'**
   String get lockGreenDay;
+
+  /// No description provided for @lockSupportPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Support us by rating the app'**
+  String get lockSupportPrompt;
 
   /// No description provided for @lockStopReached.
   ///
@@ -1964,7 +1970,7 @@ abstract class AppLocalizations {
   /// No description provided for @lockFreezerOff.
   ///
   /// In en, this message translates to:
-  /// **'Freezer is off — tap to turn it on'**
+  /// **'MT5 lock not armed — tap to finish setup'**
   String get lockFreezerOff;
 
   /// No description provided for @lockUnfreeze.
@@ -2006,19 +2012,19 @@ abstract class AppLocalizations {
   /// No description provided for @lockInControlBody.
   ///
   /// In en, this message translates to:
-  /// **'Both switches live in Android Settings and can be turned off at any time. The journal keeps working without them.'**
+  /// **'Both permissions live in Android Settings. The guard acts only when your daily stop is reached, never reads your screen, and sends nothing off the phone.'**
   String get lockInControlBody;
 
   /// No description provided for @lockFreezerTitle.
   ///
   /// In en, this message translates to:
-  /// **'Turn on the MT5 freezer?'**
+  /// **'Enable the MT5 lock?'**
   String get lockFreezerTitle;
 
   /// No description provided for @lockFreezerBody.
   ///
   /// In en, this message translates to:
-  /// **'The freezer needs two Android permissions before it can cover MetaTrader 5 after your daily stop. Android will ask for each one on the next screen.'**
+  /// **'The MT5 lock needs two Android permissions before it can cover MetaTrader 5 when your daily stop is reached. Android will ask for each one on the next screen.'**
   String get lockFreezerBody;
 
   /// No description provided for @lockNotNow.
@@ -5405,6 +5411,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The MT5 lock is supported on this phone only: the web sets the stop and closes the journal, but cannot cover MetaTrader 5.'**
   String get lockMt5PhoneOnly;
+
+  /// No description provided for @lockMt5Enforced.
+  ///
+  /// In en, this message translates to:
+  /// **'The MT5 lock runs on this phone. Set the stop here or on the web; the phone holds MetaTrader 5 to it.'**
+  String get lockMt5Enforced;
 
   /// No description provided for @lockMt5Ready.
   ///

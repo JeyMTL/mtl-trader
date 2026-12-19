@@ -1181,6 +1181,9 @@ class AppLocalizationsPack extends AppLocalizations {
   String get lockGreenDay => _read('lockGreenDay') ?? _en.lockGreenDay;
 
   @override
+  String get lockSupportPrompt => _read('lockSupportPrompt') ?? _en.lockSupportPrompt;
+
+  @override
   String get lockStopReached => _read('lockStopReached') ?? _en.lockStopReached;
 
   @override
@@ -3237,6 +3240,9 @@ class AppLocalizationsPack extends AppLocalizations {
 
   @override
   String get lockMt5PhoneOnly => _read('lockMt5PhoneOnly') ?? _en.lockMt5PhoneOnly;
+
+  @override
+  String get lockMt5Enforced => _read('lockMt5Enforced') ?? _en.lockMt5Enforced;
 
   @override
   String get lockMt5Ready => _read('lockMt5Ready') ?? _en.lockMt5Ready;

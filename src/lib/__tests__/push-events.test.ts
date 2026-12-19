@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   }[],
   sendResult: { sent: 1, failed: 0, skipped: false },
   deleted: [] as Row[],
+  purged: [] as { table: string; filters: Record<string, unknown> }[],
   /** The daily-stop reads: one playbook, one profile, one day row, one trade list. */
   playbookSingle: null as Row | null,
   profileSingle: null as Row | null,
@@ -80,12 +81,28 @@ function chain(table: string) {
     },
     delete: () => {
       const pending: Row = {}
+      const filters: Record<string, unknown> = {}
       const builder: Record<string, unknown> = {
         eq: (column: string, value: unknown) => {
           pending[column as string] = value
           return builder
         },
+        lt: (column: string, value: unknown) => {
+          filters[`lt:${column}`] = value
+          return builder
+        },
+        neq: (column: string, value: unknown) => {
+          filters[`neq:${column}`] = value
+          return builder
+        },
         then: (resolve: (value: unknown) => unknown) => {
+          if (table === 'rate_limits') {
+            return Promise.resolve({ error: null, count: 0 }).then(resolve)
+          }
+          if (filters['neq:kind']) {
+            state.purged.push({ table, filters })
+            return Promise.resolve({ error: null, count: 0 }).then(resolve)
+          }
           const key = `${pending.user_id}:${pending.kind}:${pending.event_key}`
           state.claimed.delete(key)
           state.deleted.push(pending)
@@ -134,6 +151,7 @@ import {
   notifyPropBreach,
   notifySessionStarting,
   notifyTrialEnding,
+  purgeOldState,
   sweepPropBreaches,
 } from '@/lib/push-events'
 
@@ -164,11 +182,22 @@ beforeEach(() => {
   state.sends = []
   state.sendResult = { sent: 1, failed: 0, skipped: false }
   state.deleted = []
+  state.purged = []
   state.playbookSingle = null
   state.profileSingle = null
   state.dayRow = null
   state.rowError = null
   state.dayTrades = []
+})
+
+describe('purgeOldState', () => {
+  it('keeps onboarding claims while older push events are purged', async () => {
+    await purgeOldState(new Date('2026-12-25T00:00:00Z'))
+
+    const events = state.purged.find((entry) => entry.table === 'push_events')
+    expect(events?.filters['neq:kind']).toBe('onboarding')
+    expect(events?.filters['lt:created_at']).toBe('2026-12-18T00:00:00.000Z')
+  })
 })
 
 describe('prop breach notifications', () => {

@@ -18,7 +18,6 @@ import {
 } from '@/lib/daily-stop'
 import { zonedDayBounds } from '@/lib/timezone'
 import { loadDayTrades } from '@/lib/day-trades'
-import { notifyFreezerRelease } from '@/lib/push-events'
 import type { AccountState } from '@/lib/subscription'
 
 /**
@@ -30,9 +29,10 @@ import type { AccountState } from '@/lib/subscription'
  * prop-rule card never does — a client clock or a stale tab must not be able to
  * open the day early.
  *
- * POST records the two things that cannot be derived from trades: the debrief
- * after a stop and the reason for overriding it. Both are scoped to the local
- * day, so tomorrow starts clean without a job to reset anything.
+ * POST records the debrief after a stop. It is scoped to the local day, so
+ * tomorrow starts clean without a job to reset anything. The daily stop has no
+ * early release: a stored override from an older build is still read and
+ * honoured for that day, but a new one is refused.
  */
 
 export const dynamic = 'force-dynamic'
@@ -205,9 +205,18 @@ export async function POST(req: Request) {
     const body = parsed.value
 
     const action = body.action
-    if (action !== 'debrief' && action !== 'override') {
+    if (action === 'override') {
       return NextResponse.json(
-        { error: 'action must be "debrief" or "override".' },
+        {
+          error:
+            'The daily stop cannot be lifted in the app. It clears at the start of your next trading day.',
+        },
+        { status: 403 }
+      )
+    }
+    if (action !== 'debrief') {
+      return NextResponse.json(
+        { error: 'action must be "debrief".' },
         { status: 400 }
       )
     }
@@ -222,82 +231,12 @@ export async function POST(req: Request) {
     }
 
     const admin = getAdminClient()
-    if (action === 'debrief') {
-      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : ''
-      const followed = typeof body.followed === 'boolean' ? body.followed : null
-      const valid = typeof body.valid === 'boolean' ? body.valid : null
-      if (followed === null) {
-        return NextResponse.json(
-          { error: 'Answer whether you stopped at the limit.' },
-          { status: 400 }
-        )
-      }
-
-      const { error } = await admin.from('trading_days').upsert(
-        {
-          user_id: user.id,
-          day_key: loaded.state.dayKey,
-          timezone: loaded.rules.timeZone,
-          stopped_pnl: loaded.state.realizedPnl,
-          stopped_at: now.toISOString(),
-          debrief_followed: followed,
-          debrief_valid: valid,
-          debrief_note: note,
-          updated_at: now.toISOString(),
-        },
-        { onConflict: 'user_id,day_key' }
-      )
-      if (error) {
-        logEvent('error', 'day_state.debrief', { userId: user.id, error: error.message })
-        return apiError('day_state.debrief', error, 500, 'Could not save your debrief.')
-      }
-      return NextResponse.json({ ok: true })
-    }
-
-    // Hard is the one promise the app cannot walk back. The EA is refusing
-    // orders and the journal is shut, so a server that accepted an override
-    // would leave the browser and the terminal disagreeing about the same day.
-    // It clears when the trading day rolls over, not when the trader asks.
-    if (loaded.lockMode === 'hard') {
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : ''
+    const followed = typeof body.followed === 'boolean' ? body.followed : null
+    const valid = typeof body.valid === 'boolean' ? body.valid : null
+    if (followed === null) {
       return NextResponse.json(
-        {
-          error:
-            'This is a hard daily stop — it cannot be lifted today. It clears at the start of your next trading day.',
-        },
-        { status: 403 }
-      )
-    }
-
-    // One lift per day, and only one. Once the grace run has itself been lost,
-    // asking again would make the stop a switch the trader can keep resetting;
-    // the answer there is a clear message, not another frozen minute.
-    if (loaded.override) {
-      const resumed = computeDayLock({
-        rules: loaded.rules,
-        mode: loaded.lockMode,
-        state: loaded.state,
-        trades: loaded.trades,
-        overrideAt: overrideInstant(loaded.override),
-        now,
-      })
-      if (resumed.active) {
-        return NextResponse.json(
-          {
-            error:
-              'You already lifted this stop once today, and the fresh budget went too. Today is closed.',
-          },
-          { status: 403 }
-        )
-      }
-    }
-
-    // A soft stop is a speed bump: the guard acts in MT5 while the journal stays
-    // usable, and the written reason is what turns an override into a decision
-    // on the record rather than a silent undo.
-    const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : ''
-    if (reason.length < 10) {
-      return NextResponse.json(
-        { error: 'Say why you are overriding the stop (at least 10 characters).' },
+        { error: 'Answer whether you stopped at the limit.' },
         { status: 400 }
       )
     }
@@ -308,25 +247,18 @@ export async function POST(req: Request) {
         day_key: loaded.state.dayKey,
         timezone: loaded.rules.timeZone,
         stopped_pnl: loaded.state.realizedPnl,
-        override_reason: reason,
-        override_at: now.toISOString(),
+        stopped_at: now.toISOString(),
+        debrief_followed: followed,
+        debrief_valid: valid,
+        debrief_note: note,
         updated_at: now.toISOString(),
       },
       { onConflict: 'user_id,day_key' }
     )
     if (error) {
-      logEvent('error', 'day_state.override', { userId: user.id, error: error.message })
-      return apiError('day_state.override', error, 500, 'Could not save the override.')
+      logEvent('error', 'day_state.debrief', { userId: user.id, error: error.message })
+      return apiError('day_state.debrief', error, 500, 'Could not save your debrief.')
     }
-
-    // The phone may be covering MetaTrader after a push and have no journal open
-    // to notice the lift. Nothing about the answer above may depend on it.
-    try {
-      await notifyFreezerRelease(user.id, loaded.state.dayKey)
-    } catch (failure: unknown) {
-      logEvent('warn', 'day_state.release_push', { userId: user.id, error: failure })
-    }
-
     return NextResponse.json({ ok: true })
   } catch (error: unknown) {
     return apiError('day_state.post', error, 500, 'Could not save your answer.')

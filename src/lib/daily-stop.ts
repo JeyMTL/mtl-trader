@@ -39,12 +39,10 @@ export type DailyStopState = 'off' | 'inside' | 'breached'
 /**
  * How hard the stop holds.
  *
- * `soft` freezes MT5 through the guard EA and leaves the journal usable; the
- * trader can lift it with a written reason. `hard` freezes MT5 as well and
- * locks the journal until the reset, with no in-app release. The EA refuses
- * programmatic orders and removes pending ones; it is as close to a broker-side
- * block as a client can get, and it cannot intercept a manual market-order
- * click before the fill.
+ * `soft` covers MT5 through the guard and leaves the journal usable for
+ * review; `hard` also locks the journal until the next trading day. Both hold
+ * until the reset, and neither has an in-app release. `off` is the retired
+ * journal-only mode: stored rows may still carry it, but new saves do not.
  */
 export type LockMode = 'off' | 'soft' | 'hard'
 
@@ -315,9 +313,8 @@ const LOCK_RANK: Record<LockMode, number> = { off: 0, soft: 1, hard: 2 }
  * loosening is refused, and only while the day is actually stopped: tightening a
  * limit mid-stop is the behaviour a trader who just lost money should get.
  *
- * `soft` is refused too, not just `hard`. A soft stop is lifted by the override,
- * which is recorded once a day; raising the limit instead would end the same
- * stop without leaving a reason behind.
+ * `soft` is refused too, not just `hard`: a soft stop covers MT5, so raising
+ * the limit or dropping the mode would end the same stop early.
  */
 export function evaluateSettingsChange(options: {
   current: { rules: DailyStopRules; mode: LockMode }
@@ -358,7 +355,7 @@ export function evaluateSettingsChange(options: {
     allowed: false,
     message: hard
       ? `Today's hard stop holds until the day ends, so the ${what} cannot change now. It can be edited tomorrow.`
-      : `Today's stop is active, so the ${what} cannot be loosened now. Lift the stop with the recorded override first.`,
+      : `Today's stop is active, so the ${what} cannot be loosened now. It can be edited tomorrow.`,
   }
 }
 

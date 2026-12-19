@@ -7,6 +7,7 @@ import { rateLimit, clientKey } from '@/lib/rate-limit'
 import { readJsonBody } from '@/lib/request'
 import { REFERRAL_COOKIE } from '@/lib/referral'
 import { attachReferral } from '@/lib/referral-server'
+import { sendWelcomeEmail } from '@/lib/onboarding-email'
 
 /**
  * `users.email` is UNIQUE, and a profile row can outlive its auth user: deleting
@@ -205,6 +206,24 @@ export async function POST(req: Request) {
         .eq('subscription_status', 'trial')
       if (trialError) {
         logEvent('warn', 'auth.signup.trial', { userId, error: trialError })
+      }
+    }
+
+    // The welcome email goes out as soon as the account exists, so it arrives
+    // while the signup is still on the trader's mind. Best-effort: a mail
+    // problem must never turn a created account into a failed signup. The
+    // claim in `push_events` means the later profile calls (confirmation
+    // callback, Google sign-in, app install) cannot mail the same account twice.
+    if (isNewAccount) {
+      try {
+        const metadataName = authData.user.user_metadata?.full_name
+        await sendWelcomeEmail({
+          id: userId,
+          email: authData.user.email ?? null,
+          full_name: safeFullName || (typeof metadataName === 'string' ? metadataName.trim() : ''),
+        })
+      } catch (welcomeError: unknown) {
+        logEvent('warn', 'auth.signup.welcome', { userId, error: welcomeError })
       }
     }
 

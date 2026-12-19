@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/alerts.dart';
 import '../services/daily_stop_bus.dart';
@@ -10,7 +11,6 @@ import '../services/journal_api.dart';
 import '../services/mt5_freezer.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
-import 'package:mtl_trader_mobile/core/friendly_error.dart';
 
 /// The gate wraps the Navigator (see `MaterialApp.builder`), so its own context
 /// has no Navigator above it and `showDialog` would throw there. The app hands
@@ -28,11 +28,10 @@ Future<T?> showGateDialog<T>(WidgetBuilder builder) {
 
 /// Wraps the app in the daily stop.
 ///
-/// A soft lock leaves the journal usable and freezes MT5 on the phone through
-/// the accessibility service; a notice offers the recorded reset. A hard lock
-/// freezes every screen behind one wall while the desktop EA blocks trading, and
-/// has no release of its own: it clears when the trading day rolls over, which
-/// is the whole reason for choosing it over soft.
+/// A soft lock leaves the journal usable and covers MT5 on the phone through
+/// the accessibility service. A hard lock freezes every screen behind one wall
+/// as well. Neither has an early release: the lock clears when the trading day
+/// rolls over.
 ///
 /// The gate re-reads on resume as well as on a timer: coming back to the app
 /// the next morning must not still show yesterday's wall.
@@ -82,8 +81,8 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
         // The cover is deliberately left in place. It was written with the day
         // it expires at and the account it belongs to, so the accessibility
         // service carries on and uncovers MT5 on its own at the day's end.
-        // Clearing it here made signing out — a tap offered on the hard-lock
-        // wall itself — the quickest way around a stop.
+        // Clearing it here made signing out the quickest way around a stop;
+        // the hard-lock wall does not offer one.
       }
     });
     // A trade lands in the journal in under a second; the listeners below are
@@ -183,8 +182,8 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
   /// Puts the daily stop on the phone's lock screen the moment it engages.
   ///
   /// Once per day: the gate polls every two seconds and the stop stays on until
-  /// the day rolls over. If the trader records the override the lock goes quiet
-  /// and this is allowed to speak again, which is what re-arming means here too.
+  /// the day rolls over. The next morning the lock is quiet, which is what
+  /// re-arming means here too.
   Future<void> _announceStop(Map<String, dynamic> data) async {
     final lock = _asMap(data['lock']);
     final state = _asMap(data['state']);
@@ -214,8 +213,8 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
 
   /// Carries the stop to Android, where the accessibility service covers MT5.
   ///
-  /// Both modes cover: `hard` differs by refusing the override, not by leaving
-  /// the phone open. The lock's own `active` is the whole condition — a stop
+  /// Both modes cover: `hard` also closes the journal, it does not leave the
+  /// phone open. The lock's own `active` is the whole condition — a stop
   /// reported from floating profit has no closed trade behind it, so the day's
   /// `state.breached` is false while the day is stopped.
   Future<void> _syncFreezer(Map<String, dynamic> data) async {
@@ -230,11 +229,6 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
       await Mt5Freezer.sync(active: false, owner: owner);
       return;
     }
-    // The phone-side cover has its own switch. With it off the server's stop
-    // still locks the journal and the desk, it just stops covering MT5 here.
-    // Nothing is lifted on this path: soft's cover came down when the switch
-    // was turned off, and a hard one is not the switch's to lift.
-    if (!await Mt5Freezer.lockEnabled()) return;
     final day = _asMap(data['day']);
     final end =
         day['end'] is String ? DateTime.tryParse(day['end'] as String) : null;
@@ -280,8 +274,8 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (!_active) return widget.child;
 
-    // Soft freezes MT5, not the journal. A bottom notice keeps the override
-    // reachable without covering the screen the trader can still use.
+    // Soft covers MT5, not the journal. A bottom notice keeps the state
+    // visible without covering the screen the trader can still use.
     if (_soft) {
       return Stack(
         children: [
@@ -292,42 +286,21 @@ class _DayLockGateState extends State<DayLockGate> with WidgetsBindingObserver {
             bottom: 0,
             child: SafeArea(
               top: false,
-              child: _SoftLockBanner(
-                data: _data!,
-                api: _api,
-                onUnfrozen: () {
-                  setState(() => _data = null);
-                  _refresh();
-                },
-              ),
+              child: _SoftLockBanner(data: _data!),
             ),
           ),
         ],
       );
     }
 
-    return DayLockScreen(
-      data: _data!,
-      api: _api,
-      onUnfrozen: () {
-        setState(() => _data = null);
-        _refresh();
-      },
-    );
+    return DayLockScreen(data: _data!);
   }
 }
 
 class DayLockScreen extends StatefulWidget {
-  const DayLockScreen({
-    super.key,
-    required this.data,
-    required this.api,
-    required this.onUnfrozen,
-  });
+  const DayLockScreen({super.key, required this.data});
 
   final Map<String, dynamic> data;
-  final JournalApi api;
-  final VoidCallback onUnfrozen;
 
   @override
   State<DayLockScreen> createState() => _DayLockScreenState();
@@ -338,7 +311,6 @@ class _DayLockScreenState extends State<DayLockScreen> {
   /// as well as in `build`.
   AppLocalizations get _l10n => AppLocalizations.of(context);
   late Timer _ticker;
-  bool _saving = false;
 
   @override
   void initState() {
@@ -394,24 +366,19 @@ class _DayLockScreenState extends State<DayLockScreen> {
     return '$hour:$minute';
   }
 
-  Future<void> _unfreeze() async {
-    final reason = await showGateDialog<String>(
-      (context) => const _UnfreezeDialog(),
+  Future<void> _rateApp() async {
+    final uri = Uri.parse(
+      'https://play.google.com/store/apps/details?id=com.mtltrader.app',
     );
-    if (reason == null || reason.trim().length < 10 || !mounted) return;
-
-    setState(() => _saving = true);
     try {
-      await widget.api.overrideDayStop(reason.trim());
-      if (mounted) widget.onUnfrozen();
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(friendlyError(error))),
-      );
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Falls through to the message below.
     }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(_l10n.accountStoreFailed)),
+    );
   }
 
   @override
@@ -550,34 +517,26 @@ class _DayLockScreenState extends State<DayLockScreen> {
                     ),
                     const SizedBox(height: 14),
                   ],
-                  // Only soft offers a release. A hard stop that a button could
-                  // undo is a stopped clock: the trader chose the mode that the
-                  // terminal will not argue with, and the wall says why.
-                  if (!_hard) ...[
-                    ElevatedButton.icon(
-                      onPressed: _saving ? null : _unfreeze,
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.lock_open, size: 18),
-                      label: Text(
-                        _saving ? _l10n.lockUnfreezing : _l10n.lockUnfreezeToday,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
+                  const SizedBox(height: 18),
                   Center(
-                    child: TextButton(
-                      onPressed: () => Supabase.instance.client.auth.signOut(),
-                      child: Text(
-                        _l10n.signOut,
-                        style: TextStyle(color: AppColors.faint, fontSize: 11),
+                    child: TextButton.icon(
+                      onPressed: _rateApp,
+                      icon: Icon(
+                        Icons.star_outline,
+                        size: 16,
+                        color: AppColors.muted,
+                      ),
+                      label: Text(
+                        _l10n.lockSupportPrompt,
+                        style: TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
+                  const SizedBox(height: 10),
                   Text(
                     _l10n.lockGreenDay,
                     textAlign: TextAlign.center,
@@ -597,18 +556,13 @@ class _DayLockScreenState extends State<DayLockScreen> {
   }
 }
 
-/// The soft lock's notice: MT5 is frozen, the journal is not. It sits above the
-/// bottom navigation and opens the same recorded override as the web banner.
+/// The soft lock's notice: MT5 is covered, the journal is not. It sits above
+/// the bottom navigation and clears, like the hard lock, when the trading day
+/// rolls over.
 class _SoftLockBanner extends StatefulWidget {
-  const _SoftLockBanner({
-    required this.data,
-    required this.api,
-    required this.onUnfrozen,
-  });
+  const _SoftLockBanner({required this.data});
 
   final Map<String, dynamic> data;
-  final JournalApi api;
-  final VoidCallback onUnfrozen;
 
   @override
   State<_SoftLockBanner> createState() => _SoftLockBannerState();
@@ -616,7 +570,6 @@ class _SoftLockBanner extends StatefulWidget {
 
 class _SoftLockBannerState extends State<_SoftLockBanner>
     with WidgetsBindingObserver {
-  bool _saving = false;
   bool? _freezerOn;
 
   @override
@@ -655,29 +608,6 @@ class _SoftLockBannerState extends State<_SoftLockBanner>
     await Mt5Freezer.requestAccess();
   }
 
-  Future<void> _unfreeze() async {
-    final reason = await showGateDialog<String>(
-      (context) => const _UnfreezeDialog(),
-    );
-    if (reason == null || reason.trim().length < 10 || !mounted) return;
-
-    setState(() => _saving = true);
-    try {
-      await widget.api.overrideDayStop(reason.trim());
-      // The server accepted the override for this account, so the cover goes
-      // down whatever was stored on the phone.
-      await Mt5Freezer.sync(active: false, force: true);
-      if (mounted) widget.onUnfrozen();
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(friendlyError(error))),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = widget.data['state'];
@@ -707,9 +637,9 @@ class _SoftLockBannerState extends State<_SoftLockBanner>
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
         ),
-        // The notice itself opens the disclosure while the freezer is off. The
-        // tap target stops at the notice's edge, so the tab bar underneath and
-        // the Unfreeze button keep their own taps.
+        // The notice itself opens the permission disclosure while the guard is
+        // not armed. The tap target stops at the notice's edge, so the tab bar
+        // underneath keeps its own taps.
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _freezerOn == false ? _enableFreezer : null,
@@ -748,17 +678,6 @@ class _SoftLockBannerState extends State<_SoftLockBanner>
                         ),
                       ),
                   ],
-                ),
-              ),
-              TextButton(
-                onPressed: _saving ? null : _unfreeze,
-                child: Text(
-                  _saving ? l10n.lockUnfreezing : l10n.lockUnfreeze,
-                  style: TextStyle(
-                    color: AppColors.primary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
                 ),
               ),
             ],
@@ -872,76 +791,6 @@ class FreezerDisclosureDialog extends StatelessWidget {
         FilledButton(
           onPressed: () => Navigator.of(context).pop(true),
           child: Text(l10n.lockAgree),
-        ),
-      ],
-    );
-  }
-}
-
-class _UnfreezeDialog extends StatefulWidget {
-  const _UnfreezeDialog();
-
-  @override
-  State<_UnfreezeDialog> createState() => _UnfreezeDialogState();
-}
-
-class _UnfreezeDialogState extends State<_UnfreezeDialog> {
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final valid = _controller.text.trim().length >= 10;
-    return AlertDialog(
-      backgroundColor: AppColors.surface,
-      title: Text(
-        AppLocalizations.of(context).lockDialogTitle,
-        style: TextStyle(
-            color: AppColors.text, fontSize: 17, fontWeight: FontWeight.w700),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            AppLocalizations.of(context).lockDialogBody,
-            style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.5),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            maxLines: 3,
-            maxLength: 500,
-            onChanged: (_) => setState(() {}),
-            style: TextStyle(color: AppColors.text, fontSize: 13),
-            decoration: InputDecoration(
-              hintText: AppLocalizations.of(context).lockReasonHint,
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            AppLocalizations.of(context).lockReasonFoot,
-            style: TextStyle(color: AppColors.faint, fontSize: 10.5),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(AppLocalizations.of(context).cancel),
-        ),
-        FilledButton(
-          onPressed: valid
-              ? () => Navigator.of(context).pop(_controller.text.trim())
-              : null,
-          child: Text(AppLocalizations.of(context).lockUnfreeze),
         ),
       ],
     );

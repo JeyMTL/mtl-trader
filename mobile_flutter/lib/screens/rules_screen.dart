@@ -54,7 +54,7 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
   Set<int> _days = {1, 2, 3, 4, 5};
   int _reminderMinutes = 60;
   bool _remindersEnabled = true;
-  String _lockMode = 'off';
+  String _lockMode = 'soft';
 
   /// Hard lock is Pro; the server treats a hard row on Basic as soft, so the
   /// screen must not offer a wall the account will not get.
@@ -64,10 +64,9 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
   bool _saving = false;
   String? _error;
 
-  /// Whether this phone covers MT5 while a stop is active, and what the cover
-  /// is still missing before it can. Both live outside `playbooks`: the server
-  /// decides the stop, the phone decides whether it may freeze an app.
-  bool _mt5Lock = true;
+  /// What the phone-side MT5 guard is still missing before it can act. The
+  /// permission state lives outside `playbooks`: the server decides the stop,
+  /// the phone decides whether it may cover MetaTrader 5.
   String _mt5Status = 'unknown';
 
   /// Set while a settings screen we opened is in front, so coming back is the
@@ -189,10 +188,12 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
             : 60;
         _remindersEnabled = row?['reminders_enabled'] != false;
         _proTools = proTools;
+        // The journal-only mode is retired: a row without a lock opens on the
+        // soft lock, which is what the next save stores.
         _lockMode = switch (row?['lock_mode']) {
           'soft' => 'soft',
           'hard' => proTools ? 'hard' : 'soft',
-          _ => 'off',
+          _ => 'soft',
         };
         _lossLimit.text = limit is num && limit > 0
             ? _trimNumber(limit.toDouble())
@@ -490,13 +491,9 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
 
   Future<void> _loadFreezer() async {
     if (!_android) return;
-    final enabled = await Mt5Freezer.lockEnabled();
     final status = await Mt5Freezer.accessStatus();
     if (!mounted) return;
-    setState(() {
-      _mt5Lock = enabled;
-      _mt5Status = status;
-    });
+    setState(() => _mt5Status = status);
   }
 
   /// Re-reads the permissions after a settings screen we opened closes.
@@ -513,22 +510,9 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _setMt5Lock(bool value) async {
-    if (!value) {
-      await Mt5Freezer.setLockEnabled(false);
-      if (mounted) setState(() => _mt5Lock = false);
-      return;
-    }
-
-    await Mt5Freezer.setLockEnabled(true);
-    if (!mounted) return;
-    setState(() => _mt5Lock = true);
-    await _askForAccess();
-  }
-
-  /// The disclosure and then the first missing permission. Both the switch and
-  /// the Allow button go through here: Play requires the disclosure before the
-  /// accessibility service is requested, whichever way the trader got there.
+  /// The disclosure and then the first missing permission. The Allow button
+  /// goes through here: Play requires the disclosure before the accessibility
+  /// service is requested.
   Future<void> _askForAccess() async {
     final agreed = await showDialog<bool>(
       context: context,
@@ -547,9 +531,9 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
     await Mt5Freezer.requestAccess();
   }
 
-  /// The phone-side cover as its own switch, with the two permissions the
-  /// service needs. An install never prompts for either of them, so this block
-  /// is the only place they are asked for before a stop fires.
+  /// The phone-side MT5 guard, with the two permissions the service needs.
+  /// An install never prompts for either of them, so this block is the only
+  /// place they are asked for before a stop fires.
   Widget _mt5LockBlock() {
     if (!_android) return const SizedBox.shrink();
     final ready = _mt5Status == 'granted';
@@ -591,15 +575,9 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Switch(
-              value: _mt5Lock,
-              onChanged: _setMt5Lock,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
           ],
         ),
-        if (_mt5Lock && _mt5Status != 'unknown')
+        if (_mt5Status != 'unknown')
           Padding(
             padding: const EdgeInsets.only(top: 2, left: 24),
             child: ready
@@ -654,13 +632,12 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
                     ],
                   ),
           ),
-        // Where the lock acts, said on the screen that switches it on: the
-        // phone covers MetaTrader 5 here, the web only closes the journal. The
-        // web's daily stop card carries the same sentence.
+        // Where the lock acts: the phone covers MetaTrader 5 here while the
+        // web sets the stop and closes the journal with the same rule.
         Padding(
           padding: const EdgeInsets.only(top: 6, left: 24),
           child: Text(
-            _l10n.lockMt5PhoneOnly,
+            _l10n.lockMt5Enforced,
             style: TextStyle(
               color: AppColors.faint,
               fontSize: 10.5,
@@ -705,13 +682,6 @@ class _RulesScreenState extends State<RulesScreen> with WidgetsBindingObserver {
           Text(
             _l10n.rulesWhenReached,
             style: TextStyle(color: AppColors.faint, fontSize: 10.5, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 6),
-          _LockOption(
-            label: _l10n.lockJournalOnly,
-            blurb: _l10n.rulesJournalOnlyBlurb,
-            selected: _lockMode == 'off',
-            onTap: () => setState(() => _lockMode = 'off'),
           ),
           const SizedBox(height: 6),
           _LockOption(

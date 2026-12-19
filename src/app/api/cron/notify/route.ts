@@ -8,11 +8,13 @@ import {
   sweepDailyStops,
   sweepPropBreaches,
 } from '@/lib/push-events'
+import { sendDailyRecaps } from '@/lib/daily-recap'
+import { sendOnboardingGuides } from '@/lib/onboarding-email'
 
 /**
  * The scheduled half of the notification work.
  *
- * Two jobs, both of which are states rather than events, so they need a sweep
+ * Three jobs, all of which are states rather than events, so they need a sweep
  * instead of a hook:
  *
  *  - **Trial ending.** The trial is inside its last day for a whole day; this
@@ -21,6 +23,12 @@ import {
  *    lands, because a trader with a terminal attached has no app open. This
  *    sweep exists for the trades entered by hand, and for accounts whose broker
  *    stopped syncing.
+ *  - **Daily recap.** One email per trader for their local yesterday, when it
+ *    had trades: the result, the trades still missing a note, and a link back
+ *    into the journal. This is the reminder the web did not have.
+ *  - **Welcome and 7-day guide.** The welcome email is sent by `/api/auth/signup`
+ *    the moment an account is created; this sweep sends it to any account that
+ *    missed it, then one guide email per local day for the first 7 days.
  *
  * Safe to run repeatedly: `push_events` makes every send once-only. Authenticated
  * with `CRON_SECRET`, the same scheme `/api/admin/reconcile` accepts.
@@ -45,6 +53,13 @@ export async function GET(req: Request) {
     // sends no push, and a phone whose app is closed cannot poll. Once-only via
     // `push_events`, so a daily run costs one pass per configured account.
     const stops = await sweepDailyStops()
+    // The morning recap email for each trader's local yesterday. Runs inside
+    // this daily sweep because a Hobby-plan cron cannot fire hourly, and the
+    // morning UTC run reaches most inboxes at the start of the day.
+    const recaps = await sendDailyRecaps()
+    // The welcome fallback and the 7-day journal guide, one email per account
+    // per local day. Accounts older than the guide window are not read.
+    const onboarding = await sendOnboardingGuides()
     // And the two tables that only grow: ended rate-limit windows and push dedupe
     // rows older than any key that could still match.
     const purged = await purgeOldState()
@@ -55,6 +70,8 @@ export async function GET(req: Request) {
       breaches,
       sessions,
       stops,
+      recaps,
+      onboarding,
       purged,
     })
   } catch (error: unknown) {
