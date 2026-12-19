@@ -10,6 +10,7 @@ import {
 } from '@/lib/push-events'
 import { sendDailyRecaps } from '@/lib/daily-recap'
 import { sendOnboardingGuides } from '@/lib/onboarding-email'
+import { sendTrialEndingEmails } from '@/lib/trial-ending-email'
 
 /**
  * The scheduled half of the notification work.
@@ -29,6 +30,8 @@ import { sendOnboardingGuides } from '@/lib/onboarding-email'
  *  - **Welcome and 7-day guide.** The welcome email is sent by `/api/auth/signup`
  *    the moment an account is created; this sweep sends it to any account that
  *    missed it, then one guide email per local day for the first 7 days.
+ *  - **Trial ending email.** One email per trial inside its last 24 hours,
+ *    showing what the account loses on Free and what Basic or Pro keeps open.
  *
  * Safe to run repeatedly: `push_events` makes every send once-only. Authenticated
  * with `CRON_SECRET`, the same scheme `/api/admin/reconcile` accepts.
@@ -57,6 +60,9 @@ export async function GET(req: Request) {
     // this daily sweep because a Hobby-plan cron cannot fire hourly, and the
     // morning UTC run reaches most inboxes at the start of the day.
     const recaps = await sendDailyRecaps()
+    // The trial-ending email goes to each trial inside its last 24 hours,
+    // once per trial, with the paid-plan case spelled out.
+    const trialEmails = await sendTrialEndingEmails()
     // The welcome fallback and the 7-day journal guide, one email per account
     // per local day. Accounts older than the guide window are not read.
     const onboarding = await sendOnboardingGuides()
@@ -71,6 +77,7 @@ export async function GET(req: Request) {
       sessions,
       stops,
       recaps,
+      trialEmails,
       onboarding,
       purged,
     })

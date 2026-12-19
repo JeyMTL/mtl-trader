@@ -4,6 +4,14 @@ import { getAdminClient } from './server-auth'
 import { claimPushEvent, releasePushEvent } from './push-events'
 import { zonedDayBounds } from './timezone'
 import { publicAppUrl } from './public-url'
+import {
+  EMAIL_COLORS,
+  EMAIL_FONT,
+  brandHeaderHtml,
+  brandSignoffHtml,
+  emailShellCloseHtml,
+  emailShellOpenHtml,
+} from './email-theme'
 
 /**
  * The welcome email and the 7-day journal guide.
@@ -441,7 +449,7 @@ function sectionsHtml(sections: GuideSection[]): string {
             .map((item) => `          <li style="margin:0 0 6px;">${escapeHtml(item)}</li>`)
             .join('\n')}\n        </ol>`
         : ''
-      return `<h2 style="margin:20px 0 8px;font-size:15px;line-height:1.4;color:#ffffff;">${escapeHtml(section.heading)}</h2>
+      return `<h2 style="margin:20px 0 8px;font-family:${EMAIL_FONT};font-size:15px;line-height:1.4;color:${EMAIL_COLORS.foreground};">${escapeHtml(section.heading)}</h2>
         ${paragraphs}${paragraphs && (bullets || steps) ? '\n        ' : ''}${bullets}${bullets && steps ? '\n        ' : ''}${steps}`
     })
     .join('\n        ')
@@ -460,6 +468,7 @@ function sectionsText(sections: GuideSection[]): string[] {
 }
 
 interface RenderInput {
+  appUrl: string
   eyebrow: string
   title: string
   greeting: string
@@ -474,36 +483,32 @@ interface RenderInput {
 }
 
 function renderEmail(input: RenderInput): { html: string; text: string } {
-  const html = `<!doctype html>
-<html>
-  <body style="margin:0;padding:0;background:#0b0d10;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
-    <div style="max-width:560px;margin:0 auto;padding:28px 24px;color:#e8e8ea;">
-      <p style="margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8b8f98;">${escapeHtml(input.eyebrow)}</p>
-      <h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;color:#ffffff;">${escapeHtml(input.title)}</h1>
-      <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#c8cbd2;">${escapeHtml(input.greeting)}</p>
-      <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#c8cbd2;">${escapeHtml(input.intro)}</p>
+  const html = `${emailShellOpenHtml()}${brandHeaderHtml(input.appUrl, input.eyebrow)}
+      <h1 style="margin:0 0 18px;font-family:${EMAIL_FONT};font-size:24px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;color:${EMAIL_COLORS.foreground};">${escapeHtml(input.title)}</h1>
+      <p style="margin:0 0 8px;font-family:${EMAIL_FONT};font-size:14px;line-height:1.65;color:${EMAIL_COLORS.body};">${escapeHtml(input.greeting)}</p>
+      <p style="margin:0 0 8px;font-family:${EMAIL_FONT};font-size:14px;line-height:1.65;color:${EMAIL_COLORS.body};">${escapeHtml(input.intro)}</p>
         ${sectionsHtml(input.sections)}
 
-      <div style="margin:22px 0 20px;padding:14px 16px;border:1px solid #2a2e36;border-radius:12px;background:#12151a;">
-        <p style="margin:0 0 4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#d8b26a;">Try this today</p>
-        <p style="margin:0;font-size:14px;line-height:1.6;color:#c8cbd2;">${escapeHtml(input.task)}</p>
+      <div style="margin:22px 0 20px;padding:14px 16px;border:1px solid ${EMAIL_COLORS.borderStrong};border-radius:12px;background:${EMAIL_COLORS.surfaceLight};">
+        <p style="margin:0 0 4px;font-family:${EMAIL_FONT};font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${EMAIL_COLORS.primary};">Try this today</p>
+        <p style="margin:0;font-size:14px;line-height:1.65;color:${EMAIL_COLORS.body};">${escapeHtml(input.task)}</p>
       </div>
 
       <p style="margin:0 0 22px;font-size:13px;">
-        <a href="${escapeHtml(input.ctaUrl)}" style="display:inline-block;padding:10px 16px;border-radius:10px;background:#d8b26a;color:#14161a;font-weight:600;text-decoration:none;">${escapeHtml(input.cta)}</a>${
+        <a href="${escapeHtml(input.ctaUrl)}" style="display:inline-block;padding:12px 20px;border-radius:10px;background:${EMAIL_COLORS.primary};color:${EMAIL_COLORS.ink};font-family:${EMAIL_FONT};font-size:14px;font-weight:700;text-decoration:none;">${escapeHtml(input.cta)}</a>${
           input.secondary
-            ? `&nbsp;&nbsp;<a href="${escapeHtml(input.secondary.url)}" style="color:#8b8f98;font-size:13px;">${escapeHtml(input.secondary.label)}</a>`
+            ? `&nbsp;&nbsp;<a href="${escapeHtml(input.secondary.url)}" style="color:${EMAIL_COLORS.muted};font-size:13px;text-decoration:underline;">${escapeHtml(input.secondary.label)}</a>`
             : ''
         }
       </p>
 
-      <p style="margin:0;padding-top:18px;border-top:1px solid #23272f;font-size:11px;line-height:1.6;color:#6f747d;">
+${brandSignoffHtml()}
+
+      <p style="margin:0;padding-top:18px;border-top:1px solid ${EMAIL_COLORS.border};font-family:${EMAIL_FONT};font-size:11px;line-height:1.65;color:${EMAIL_COLORS.faint};">
         ${escapeHtml(input.footer)}
-        Turn emails off in <a href="${escapeHtml(input.settingsUrl)}" style="color:#8b8f98;">Settings → Notifications</a>.
+        Turn emails off in <a href="${escapeHtml(input.settingsUrl)}" style="color:${EMAIL_COLORS.muted};">Settings → Notifications</a>.
       </p>
-    </div>
-  </body>
-</html>`
+${emailShellCloseHtml()}`
 
   const text = [
     input.greeting,
@@ -518,7 +523,8 @@ function renderEmail(input: RenderInput): { html: string; text: string } {
     '',
     `${input.footer} Turn emails off in Settings → Notifications: ${input.settingsUrl}`,
     '',
-    '— MTL Ledger',
+    'Track. Analyze. Improve.',
+    '— The MTL Ledger team',
   ].join('\n')
 
   return { html, text }
@@ -530,7 +536,8 @@ export function buildWelcomeEmail(input: OnboardingEmailInput): Omit<EmailMessag
   const subject = firstName ? `Welcome to MTL Ledger, ${firstName}` : 'Welcome to MTL Ledger'
   const settingsUrl = absolute(input.appUrl, '/dashboard/settings')
   const rendered = renderEmail({
-    eyebrow: 'MTL Ledger · Welcome',
+    appUrl: input.appUrl,
+    eyebrow: 'Welcome',
     title: 'Your trading journal is ready',
     greeting: firstName ? `Hi ${firstName}, your account is ready.` : 'Your account is ready.',
     intro:
@@ -583,7 +590,8 @@ export function buildGuideEmail(
   const firstName = firstNameOf(input.fullName)
   const settingsUrl = absolute(input.appUrl, '/dashboard/settings')
   const rendered = renderEmail({
-    eyebrow: `MTL Ledger · Day ${guide.day} of ${GUIDE_DAYS}`,
+    appUrl: input.appUrl,
+    eyebrow: `Day ${guide.day} of ${GUIDE_DAYS}`,
     title: guide.title,
     greeting: firstName ? `Hi ${firstName}.` : 'Hi.',
     intro: guide.intro,

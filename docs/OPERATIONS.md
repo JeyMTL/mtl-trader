@@ -125,7 +125,9 @@ guide lesson per UTC day for the first 7 days after the welcome
 outside the signup route. Existing accounts created before 20 December 2026 get
 one welcome exception through 26 December 2026, then the same 7-day guide from
 the day after their welcome; onboarding claims are kept in `push_events` after
-the normal purge, so no welcome or lesson can be sent twice. Email needs `RESEND_API_KEY` and `EMAIL_FROM`; with
+the normal purge, so no welcome or lesson can be sent twice. The same run also
+sends one trial-ending email to each trial inside its last 24 hours, once per
+trial (`src/lib/trial-ending-email.ts`). Email needs `RESEND_API_KEY` and `EMAIL_FROM`; with
 either missing, the onboarding step reports `email_not_configured` and sends
 nothing. Set `EMAIL_FROM` to an address on the domain verified in Resend, for
 example `MTL Ledger <support@mtlledger.com>`; replies go to that address. The `onboarding` object in the notify response reports counts

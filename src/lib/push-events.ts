@@ -37,6 +37,7 @@ import {
 
 export type PushKind =
   | 'trial_ending'
+  | 'trial_ending_email'
   | 'prop_breach'
   | 'session_soon'
   | 'daily_stop'

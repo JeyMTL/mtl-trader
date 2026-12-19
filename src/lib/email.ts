@@ -9,9 +9,12 @@
  * `EMAIL_FROM`, `emailConfigured()` is false and the cron route reports that it
  * is turned off instead of failing every partner every month. Set both to turn
  * email on: the app sends partner statements, the morning daily recap
- * (`src/lib/daily-recap.ts`), and the welcome email with the 7-day journal
- * guide (`src/lib/onboarding-email.ts`).
+ * (`src/lib/daily-recap.ts`), the welcome email with the 7-day journal guide
+ * (`src/lib/onboarding-email.ts`), and the trial-ending reminder
+ * (`src/lib/trial-ending-email.ts`).
  */
+
+import { EMAIL_LOGO_BASE64, EMAIL_LOGO_CID } from './email-logo'
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails'
 
@@ -51,6 +54,19 @@ export async function sendEmail(message: EmailMessage): Promise<EmailResult> {
   }
 
   try {
+    // Attach the logo as an inline CID image so it does not depend on the mail
+    // app loading a remote URL.
+    const inlineLogo = message.html.includes(`cid:${EMAIL_LOGO_CID}`)
+      ? [
+          {
+            filename: 'mtl-ledger-logo.png',
+            content: EMAIL_LOGO_BASE64,
+            content_type: 'image/png',
+            content_id: EMAIL_LOGO_CID,
+          },
+        ]
+      : undefined
+
     const response = await fetch(RESEND_ENDPOINT, {
       method: 'POST',
       headers: {
@@ -63,6 +79,7 @@ export async function sendEmail(message: EmailMessage): Promise<EmailResult> {
         subject: message.subject,
         html: message.html,
         text: message.text,
+        ...(inlineLogo ? { attachments: inlineLogo } : {}),
       }),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     })

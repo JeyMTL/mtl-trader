@@ -3,6 +3,14 @@ import { logEvent } from './log'
 import { getAdminClient } from './server-auth'
 import { claimPushEvent, releasePushEvent } from './push-events'
 import { publicAppUrl } from './public-url'
+import {
+  EMAIL_COLORS,
+  EMAIL_FONT,
+  brandHeaderHtml,
+  brandSignoffHtml,
+  emailShellCloseHtml,
+  emailShellOpenHtml,
+} from './email-theme'
 import { tradeInstant, type TradeForDay } from './daily-stop'
 import { previousLocalDay } from './timezone'
 
@@ -147,9 +155,9 @@ function recapSubject(numbers: DailyRecapNumbers): string {
 }
 
 function recapRow(label: string, value: string): string {
-  return `<div style="display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid #1d2128;font-size:14px;">
-        <span style="color:#8b8f98;">${escapeHtml(label)}</span>
-        <span style="color:#ffffff;white-space:nowrap;">${escapeHtml(value)}</span>
+  return `<div style="display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid ${EMAIL_COLORS.border};font-size:14px;">
+        <span style="font-family:${EMAIL_FONT};color:${EMAIL_COLORS.muted};">${escapeHtml(label)}</span>
+        <span style="font-family:${EMAIL_FONT};color:${EMAIL_COLORS.foreground};white-space:nowrap;">${escapeHtml(value)}</span>
       </div>`
 }
 
@@ -204,16 +212,13 @@ export function buildDailyRecap(input: DailyRecapInput): Omit<EmailMessage, 'to'
     `You are getting this because the daily recap is on for your account.`,
     `Turn it off in Settings → Notifications: ${settingsUrl}`,
     '',
-    '— MTL Ledger',
+    'Track. Analyze. Improve.',
+    '— The MTL Ledger team',
   ].join('\n')
 
-  const html = `<!doctype html>
-<html>
-  <body style="margin:0;padding:0;background:#0b0d10;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
-    <div style="max-width:560px;margin:0 auto;padding:28px 24px;color:#e8e8ea;">
-      <p style="margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8b8f98;">MTL Ledger · Daily recap</p>
-      <h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;color:#ffffff;">${escapeHtml(label)}</h1>
-      <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#c8cbd2;">
+  const html = `${emailShellOpenHtml()}${brandHeaderHtml(appUrl, 'Daily recap')}
+      <h1 style="margin:0 0 18px;font-family:${EMAIL_FONT};font-size:24px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;color:${EMAIL_COLORS.foreground};">${escapeHtml(label)}</h1>
+      <p style="margin:0 0 18px;font-family:${EMAIL_FONT};font-size:14px;line-height:1.65;color:${EMAIL_COLORS.body};">
         ${escapeHtml(greeting)}
       </p>
 
@@ -221,21 +226,21 @@ export function buildDailyRecap(input: DailyRecapInput): Omit<EmailMessage, 'to'
       ${resultRows}
       </div>
 
-      <div style="margin:0 0 20px;padding:14px 16px;border:1px solid #2a2e36;border-radius:12px;background:#12151a;font-size:14px;line-height:1.6;color:#c8cbd2;">
+      <div style="margin:0 0 20px;padding:14px 16px;border:1px solid ${EMAIL_COLORS.borderStrong};border-radius:12px;background:${EMAIL_COLORS.surfaceLight};font-family:${EMAIL_FONT};font-size:14px;line-height:1.65;color:${EMAIL_COLORS.body};">
         ${escapeHtml(missing)}
       </div>
 
       <p style="margin:0 0 22px;font-size:13px;">
-        <a href="${escapeHtml(journalUrl)}" style="display:inline-block;padding:10px 16px;border-radius:10px;background:#d8b26a;color:#14161a;font-weight:600;text-decoration:none;">${escapeHtml(cta)}</a>
+        <a href="${escapeHtml(journalUrl)}" style="display:inline-block;padding:12px 20px;border-radius:10px;background:${EMAIL_COLORS.primary};color:${EMAIL_COLORS.ink};font-family:${EMAIL_FONT};font-size:14px;font-weight:700;text-decoration:none;">${escapeHtml(cta)}</a>
       </p>
 
-      <p style="margin:0;padding-top:18px;border-top:1px solid #23272f;font-size:11px;line-height:1.6;color:#6f747d;">
+${brandSignoffHtml()}
+
+      <p style="margin:0;padding-top:18px;border-top:1px solid ${EMAIL_COLORS.border};font-family:${EMAIL_FONT};font-size:11px;line-height:1.65;color:${EMAIL_COLORS.faint};">
         You are getting this because the daily recap is on for your account.
-        Turn it off in <a href="${escapeHtml(settingsUrl)}" style="color:#8b8f98;">Settings → Notifications</a>.
+        Turn it off in <a href="${escapeHtml(settingsUrl)}" style="color:${EMAIL_COLORS.muted};">Settings → Notifications</a>.
       </p>
-    </div>
-  </body>
-</html>`
+${emailShellCloseHtml()}`
 
   return { subject, html, text }
 }
