@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mtl_trader_mobile/l10n/gen/app_localizations.dart';
 import 'package:mtl_trader_mobile/screens/subscription_screen.dart';
 import 'package:mtl_trader_mobile/services/journal_api.dart';
 import 'package:mtl_trader_mobile/ui/theme.dart';
@@ -37,6 +38,8 @@ Map<String, dynamic> _basicMonthly() => {
 /// height is generous so the lazily-built list actually reaches the plan cards.
 Widget _harness(Widget home, {double scale = 2}) => MaterialApp(
       theme: buildFlatTheme(AppPalette.dark),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           textScaler: TextScaler.linear(scale),

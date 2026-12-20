@@ -42,13 +42,14 @@ class _EdgeScreenState extends State<EdgeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Edge'),
+        title: Text(l10n.timeEdge),
         actions: [
           IconButton(
             onPressed: _refresh,
-            tooltip: 'Refresh',
+            tooltip: l10n.refresh,
             icon: Icon(Icons.refresh, size: 20, color: AppColors.muted),
           ),
         ],
@@ -98,7 +99,7 @@ class _EdgeScreenState extends State<EdgeScreen> {
                     const SizedBox(height: 14),
                     OutlinedButton(
                       onPressed: _refresh,
-                      child: const Text('Retry'),
+                      child: Text(l10n.retry),
                     ),
                   ],
                 ),
@@ -489,6 +490,7 @@ class _SessionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
@@ -513,18 +515,17 @@ class _SessionRow extends StatelessWidget {
                     ),
                     if (best) ...[
                       const SizedBox(width: 5),
-                      const Pill(text: 'BEST', tone: Tone.positive),
+                      Pill(text: l10n.edgePillBest, tone: Tone.positive),
                     ],
                     if (worst) ...[
                       const SizedBox(width: 5),
-                      const Pill(text: 'WEAK', tone: Tone.negative),
+                      Pill(text: l10n.edgePillWeak, tone: Tone.negative),
                     ],
                   ],
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${countNoun(period.trades, 'trade')} · '
-                  '${percent(period.winRate)} win rate',
+                  l10n.edgeCardFoot(period.trades, percent(period.winRate)),
                   style: TextStyle(color: AppColors.faint, fontSize: 9.5),
                 ),
               ],

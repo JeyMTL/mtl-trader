@@ -584,6 +584,24 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
+  Future<void> _openLegal(String path) async {
+    final base = AppConfig.apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+    try {
+      if (await launchUrl(
+        Uri.parse('$base$path'),
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } catch (_) {
+      // Falls through to the message below.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(_l10n.accountLinkFailed)),
+    );
+  }
+
   /// The store listing in the browser. Play handles an already-reviewed account
   /// itself, which is why there is no review plugin to keep up to date.
   Future<void> _rateApp() async {
@@ -1093,6 +1111,30 @@ class _AccountScreenState extends State<AccountScreen> {
                           icon: const Icon(Icons.star_outline, size: 16),
                           label: Text(_l10n.accountRate),
                         ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 2,
+                        children: [
+                          for (final link in [
+                            (_l10n.termsLabel, '/terms'),
+                            (_l10n.privacyLabel, '/privacy'),
+                            (_l10n.accountDataDeletion, '/delete-account'),
+                          ])
+                            TextButton(
+                              onPressed: () => _openLegal(link.$2),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(link.$1),
+                            ),
+                        ],
                       ),
                     ],
                   ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/gen/app_localizations.dart';
 import '../services/journal_api.dart';
 import '../ui/prop_compliance.dart';
 import '../ui/theme.dart';
@@ -18,9 +19,10 @@ class PropFirmScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('Prop firm simulation')),
+      appBar: AppBar(title: Text(l10n.accountPropFirm)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 28),
         children: [
@@ -39,7 +41,7 @@ class PropFirmScreen extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Evaluation',
+                        l10n.propFirmEvaluation,
                         style: TextStyle(
                           color: AppColors.text,
                           fontSize: 14,
@@ -51,9 +53,7 @@ class PropFirmScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Set the rules your firm gave you. Every number below is '
-                  'computed from the trades in this journal, so a breach shows '
-                  'up here before the firm emails you about it.',
+                  l10n.propFirmIntro,
                   style: TextStyle(
                     color: AppColors.muted,
                     fontSize: 11.5,

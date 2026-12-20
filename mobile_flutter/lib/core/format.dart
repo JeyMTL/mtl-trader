@@ -79,6 +79,9 @@ String timeOf(DateTime? value) =>
 String dayOf(DateTime? value) =>
     value == null ? '—' : _date('d MMM').format(value);
 
+/// Month and year in the active language, refreshed when the language changes.
+String monthYear(DateTime value) => _date('MMMM yyyy').format(value);
+
 String longDay(DateTime date) => _date('EEE, d MMM yyyy').format(date);
 
 /// Minutes → `2h 15m`.

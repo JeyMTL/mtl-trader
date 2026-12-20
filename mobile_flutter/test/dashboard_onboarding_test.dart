@@ -1,0 +1,120 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:mtl_trader_mobile/l10n/gen/app_localizations.dart';
+import 'package:mtl_trader_mobile/models/models.dart';
+import 'package:mtl_trader_mobile/screens/dashboard_screen.dart';
+import 'package:mtl_trader_mobile/services/journal_api.dart';
+import 'package:mtl_trader_mobile/ui/theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _ZeroTradeApi implements JournalApi {
+  _ZeroTradeApi({this.deposits = 0});
+
+  final double deposits;
+
+  @override
+  Future<DashboardData> dashboard() async => DashboardData(
+        summary: TradeSummary.fromMap(const <String, dynamic>{}),
+        equity: const [],
+        deposits: deposits,
+        timeStats: TimeStats.empty,
+        journalFeed: const [],
+        recentTrades: const [],
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Widget _harness(Widget home) => MaterialApp(
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      theme: buildFlatTheme(AppPalette.dark),
+      home: home,
+    );
+
+Future<void> _paint(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+void main() {
+  setUpAll(() => initializeDateFormatting());
+
+  testWidgets('a new zero-trade account gets the guide and can log a trade',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tester.view.physicalSize = const Size(600, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    var openedTrade = 0;
+    await tester.pumpWidget(
+      _harness(
+        DashboardScreen(
+          api: _ZeroTradeApi(),
+          onOpenEdge: () {},
+          onEdit: (_) {},
+          onOpenTrade: () => openedTrade++,
+          onOpenImport: () {},
+        ),
+      ),
+    );
+    await _paint(tester);
+
+    // A zero-trade account gets the welcome desk, not empty statistics.
+    expect(find.text('Welcome to MTL Ledger'), findsOneWidget);
+    expect(
+      find.textContaining('Your trading performance starts here.'),
+      findsOneWidget,
+    );
+    expect(find.text('IN PROFIT'), findsNothing);
+    expect(find.text('NO TRADES YET'), findsNothing);
+    expect(find.text('TODAY'), findsNothing);
+    expect(find.text('MAX DRAWDOWN'), findsNothing);
+    expect(find.text('ACCOUNT BALANCE'), findsNothing);
+    expect(find.text('TIME EDGE'), findsNothing);
+
+    // One primary action, one import action, and no modal guide on top.
+    expect(find.text('Log your first trade'), findsOneWidget);
+    expect(find.text('Import MT5 history'), findsOneWidget);
+    expect(find.text('Set starting balance'), findsOneWidget);
+
+    await tester.tap(find.text('Log your first trade'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(openedTrade, 1);
+    expect(
+      (await SharedPreferences.getInstance()).getString('mtl.onboarding.v1'),
+      'done',
+    );
+  });
+
+  testWidgets('the welcome state stays after the first guide mark',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'mtl.onboarding.v1': 'done',
+    });
+    await tester.pumpWidget(
+      _harness(
+        DashboardScreen(
+          api: _ZeroTradeApi(deposits: 4000),
+          onOpenEdge: () {},
+          onEdit: (_) {},
+          onOpenTrade: () {},
+          onOpenImport: () {},
+        ),
+      ),
+    );
+    await _paint(tester);
+
+    expect(find.text('Welcome to MTL Ledger'), findsOneWidget);
+    expect(find.text('Log your first trade'), findsOneWidget);
+    expect(find.text('Set starting balance'), findsNothing);
+  });
+}

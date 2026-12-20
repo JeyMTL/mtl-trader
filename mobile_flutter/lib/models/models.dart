@@ -93,6 +93,15 @@ class TradeSummary {
   final bool hasTradeToday;
 
   double get winRate => totalTrades > 0 ? (wins / totalTrades) * 100 : 0;
+
+  /// Closed trades that finished exactly flat. They are in `totalTrades` but
+  /// in neither `wins` nor `losses`, so the counts must state them or the
+  /// summary looks wrong by that many trades.
+  int get breakeven {
+    final flat = totalTrades - wins - losses;
+    return flat > 0 ? flat : 0;
+  }
+
   double get monthWinRate =>
       monthTrades > 0 ? (monthWins / monthTrades) * 100 : 0;
   double get profitFactor => grossLoss > 0 ? grossProfit / grossLoss : 0;

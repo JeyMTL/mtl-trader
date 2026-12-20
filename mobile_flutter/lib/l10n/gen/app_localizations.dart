@@ -568,6 +568,12 @@ abstract class AppLocalizations {
   /// **'{pnl} net · {closed} closed · {wins}W / {losses}L'**
   String netSummary(String pnl, int closed, int wins, int losses);
 
+  /// No description provided for @breakevenCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} BE'**
+  String breakevenCount(int count);
+
   /// No description provided for @importHistoryHint.
   ///
   /// In en, this message translates to:
@@ -772,6 +778,42 @@ abstract class AppLocalizations {
   /// **'Attach the chart screenshot and a voice note.'**
   String get startStep3;
 
+  /// No description provided for @startLogFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Log your first trade'**
+  String get startLogFirst;
+
+  /// No description provided for @startImportHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Import MT5 history'**
+  String get startImportHistory;
+
+  /// No description provided for @startSetBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Set starting balance'**
+  String get startSetBalance;
+
+  /// No description provided for @startSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'I\'ll explore first'**
+  String get startSkip;
+
+  /// No description provided for @addFirstTrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your first trade →'**
+  String get addFirstTrade;
+
+  /// No description provided for @noTradesYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No trades yet'**
+  String get noTradesYet;
+
   /// No description provided for @seeTimeReport.
   ///
   /// In en, this message translates to:
@@ -925,7 +967,7 @@ abstract class AppLocalizations {
   /// No description provided for @journalEmptyBody.
   ///
   /// In en, this message translates to:
-  /// **'Tap + to journal a fill, or import your MT5 history on the web desk.'**
+  /// **'Tap + to journal a fill, or import your MT5 history in Account.'**
   String get journalEmptyBody;
 
   /// No description provided for @journalErrorTitle.
@@ -5585,6 +5627,348 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The free month is Basic. If you already pay for Basic or Pro, one month is added to your current renewal instead — you are never moved to a lower plan.'**
   String get referralRule4;
+
+  /// No description provided for @exitRateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enjoying MTL Ledger?'**
+  String get exitRateTitle;
+
+  /// No description provided for @exitRateBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate us on Play Store to support the app.'**
+  String get exitRateBody;
+
+  /// No description provided for @exitRateRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate app'**
+  String get exitRateRate;
+
+  /// No description provided for @exitRateNotNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get exitRateNotNow;
+
+  /// No description provided for @calendarLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest'**
+  String get calendarLatest;
+
+  /// No description provided for @journalSessionUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Session totals are unavailable right now.'**
+  String get journalSessionUnavailable;
+
+  /// No description provided for @commonAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get commonAdd;
+
+  /// No description provided for @commonDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get commonDismiss;
+
+  /// No description provided for @edgePillBest.
+  ///
+  /// In en, this message translates to:
+  /// **'BEST'**
+  String get edgePillBest;
+
+  /// No description provided for @edgePillWeak.
+  ///
+  /// In en, this message translates to:
+  /// **'WEAK'**
+  String get edgePillWeak;
+
+  /// No description provided for @propFirmEvaluation.
+  ///
+  /// In en, this message translates to:
+  /// **'Evaluation'**
+  String get propFirmEvaluation;
+
+  /// No description provided for @propFirmIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Set the rules your firm gave you. Every number below is computed from the trades in this journal, so a breach shows up here before the firm emails you about it.'**
+  String get propFirmIntro;
+
+  /// No description provided for @marketViewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Market view'**
+  String get marketViewTitle;
+
+  /// No description provided for @marketViewDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'The market view is switched off in this build.'**
+  String get marketViewDisabled;
+
+  /// No description provided for @subPlayUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Play is not available on this device.'**
+  String get subPlayUnavailable;
+
+  /// No description provided for @subPlayNoToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Play did not return a purchase token.'**
+  String get subPlayNoToken;
+
+  /// No description provided for @subPaymentConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment confirmed. Your plan is active.'**
+  String get subPaymentConfirmed;
+
+  /// No description provided for @subPaymentPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Play is still processing the payment. Refresh in a minute.'**
+  String get subPaymentPending;
+
+  /// No description provided for @subPlansTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Plans'**
+  String get subPlansTitle;
+
+  /// No description provided for @subBilledYearly.
+  ///
+  /// In en, this message translates to:
+  /// **'Billed by Google Play once a year. Cancel any time in Play Store → Payments and subscriptions, and keep access until the period ends.'**
+  String get subBilledYearly;
+
+  /// No description provided for @subBilledMonthly.
+  ///
+  /// In en, this message translates to:
+  /// **'Billed by Google Play monthly. Cancel any time in Play Store → Payments and subscriptions, and keep access until the period ends.'**
+  String get subBilledMonthly;
+
+  /// No description provided for @subCheckingPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking Google Play…'**
+  String get subCheckingPlay;
+
+  /// No description provided for @subRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore purchases'**
+  String get subRestore;
+
+  /// No description provided for @subPlayNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment is handled by Google Play, which stores your card and renews the plan. Cancel any time in Play Store → Payments and subscriptions; access runs to the end of the period you paid for.'**
+  String get subPlayNotice;
+
+  /// No description provided for @subCadenceAnnual.
+  ///
+  /// In en, this message translates to:
+  /// **'Annual · 2 months free'**
+  String get subCadenceAnnual;
+
+  /// No description provided for @subCadenceMonthly.
+  ///
+  /// In en, this message translates to:
+  /// **'Monthly'**
+  String get subCadenceMonthly;
+
+  /// No description provided for @subUnlimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlimited trades'**
+  String get subUnlimited;
+
+  /// No description provided for @subTradesPerMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} trades / month'**
+  String subTradesPerMonth(int count);
+
+  /// No description provided for @subTrialEnds.
+  ///
+  /// In en, this message translates to:
+  /// **'Trial ends {date}'**
+  String subTrialEnds(String date);
+
+  /// No description provided for @subRenewalStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Renewal stopped · access until {date}'**
+  String subRenewalStopped(String date);
+
+  /// No description provided for @subPaidThrough.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid through {date}'**
+  String subPaidThrough(String date);
+
+  /// No description provided for @subSwitchAnnual.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to annual'**
+  String get subSwitchAnnual;
+
+  /// No description provided for @subCurrentPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Current plan'**
+  String get subCurrentPlan;
+
+  /// No description provided for @subSubscribePlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscribe with Google Play'**
+  String get subSubscribePlay;
+
+  /// No description provided for @subPlanNotOnSale.
+  ///
+  /// In en, this message translates to:
+  /// **'This plan is not on sale for your account yet.'**
+  String get subPlanNotOnSale;
+
+  /// No description provided for @subPopular.
+  ///
+  /// In en, this message translates to:
+  /// **'POPULAR'**
+  String get subPopular;
+
+  /// No description provided for @subPerYear.
+  ///
+  /// In en, this message translates to:
+  /// **'/yr'**
+  String get subPerYear;
+
+  /// No description provided for @subPerMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'/mo'**
+  String get subPerMonth;
+
+  /// No description provided for @subAnnualSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'{price}/mo · two months free'**
+  String subAnnualSaving(String price);
+
+  /// No description provided for @marketViewDarkChart.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark chart'**
+  String get marketViewDarkChart;
+
+  /// No description provided for @marketViewLightChart.
+  ///
+  /// In en, this message translates to:
+  /// **'Light chart'**
+  String get marketViewLightChart;
+
+  /// No description provided for @marketViewIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Live market prices from TradingView. This is not your journal and not your broker\'s feed — a free public chart while the journaled chart is offline.'**
+  String get marketViewIntro;
+
+  /// No description provided for @marketViewSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search pairs and currencies'**
+  String get marketViewSearchHint;
+
+  /// No description provided for @marketViewDisclaimer.
+  ///
+  /// In en, this message translates to:
+  /// **'Prices are supplied by TradingView and may be delayed or indicative. Your broker\'s executable price is the one in your terminal.'**
+  String get marketViewDisclaimer;
+
+  /// No description provided for @marketViewSearchA11y.
+  ///
+  /// In en, this message translates to:
+  /// **'Search instruments'**
+  String get marketViewSearchA11y;
+
+  /// No description provided for @marketViewInstrumentA11y.
+  ///
+  /// In en, this message translates to:
+  /// **'Instrument {hint}, search'**
+  String marketViewInstrumentA11y(String hint);
+
+  /// No description provided for @marketViewNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No market view for “{symbol}”. The pairs here are the ones TradingView publishes; anything else stays in your terminal.'**
+  String marketViewNoMatch(String symbol);
+
+  /// No description provided for @balanceFormula.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposits + net P/L'**
+  String get balanceFormula;
+
+  /// No description provided for @a11yBalanceCurve.
+  ///
+  /// In en, this message translates to:
+  /// **'Account balance curve. {change} from trading since the first recorded day.'**
+  String a11yBalanceCurve(String change);
+
+  /// No description provided for @accountDataDeletion.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account or export data'**
+  String get accountDataDeletion;
+
+  /// No description provided for @accountLinkFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the link.'**
+  String get accountLinkFailed;
+
+  /// No description provided for @zeroWelcomeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome to MTL Ledger'**
+  String get zeroWelcomeTitle;
+
+  /// No description provided for @zeroWelcomeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your trading performance starts here. Log your first trade, add a chart and notes, and see which hours pay.'**
+  String get zeroWelcomeBody;
+
+  /// No description provided for @zeroNextTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'How it works'**
+  String get zeroNextTitle;
+
+  /// No description provided for @zeroAfterFirstTradeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What the Desk shows after your first trade'**
+  String get zeroAfterFirstTradeTitle;
+
+  /// No description provided for @zeroAfterFirstTradeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your balance and performance curve, today and this week, your time-of-day edge, and your recent fills. Until then, this page stays clean — no empty stats and no sample numbers.'**
+  String get zeroAfterFirstTradeBody;
+
+  /// No description provided for @zeroConnectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use MT5? You can connect it later in Account.'**
+  String get zeroConnectHint;
 }
 
 class _AppLocalizationsDelegate

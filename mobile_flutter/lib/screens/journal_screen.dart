@@ -18,6 +18,7 @@ class JournalScreen extends StatefulWidget {
     required this.api,
     required this.onEdit,
     this.onDataChanged,
+    this.onCreate,
   });
 
   final JournalApi api;
@@ -25,6 +26,9 @@ class JournalScreen extends StatefulWidget {
 
   /// Called after a delete so the desk and edge tabs do not keep stale data.
   final VoidCallback? onDataChanged;
+
+  /// Opens the trade form from the empty state.
+  final VoidCallback? onCreate;
 
   @override
   State<JournalScreen> createState() => _JournalScreenState();
@@ -477,7 +481,7 @@ class _JournalScreenState extends State<JournalScreen> {
           const SizedBox(height: 10),
           Container(height: 1, color: AppColors.border.withAlpha(120)),
           const SizedBox(height: 10),
-          _filterLabel('Session'),
+          _filterLabel(l10n.rulesSessionFallback),
           const SizedBox(height: 6),
           if (_sessionSummary.isNotEmpty)
             _SessionSummaryRow(
@@ -518,8 +522,7 @@ class _JournalScreenState extends State<JournalScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                'Session totals need a database update '
-                '(20261105_session_stats.sql).',
+                AppLocalizations.of(context).journalSessionUnavailable,
                 style: TextStyle(
                   color: AppColors.faint,
                   fontSize: kMinLabelSize,
@@ -562,13 +565,20 @@ class _JournalScreenState extends State<JournalScreen> {
       );
     }
     if (_items.isEmpty) {
+      final l10n = AppLocalizations.of(context);
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           EmptyState(
             icon: Icons.menu_book_outlined,
-            title: AppLocalizations.of(context).journalEmptyTitle,
-            body: AppLocalizations.of(context).journalEmptyBody,
+            title: l10n.journalEmptyTitle,
+            body: l10n.journalEmptyBody,
+            action: widget.onCreate == null
+                ? null
+                : OutlinedButton(
+                    onPressed: widget.onCreate,
+                    child: Text(l10n.newTrade),
+                  ),
           ),
         ],
       );

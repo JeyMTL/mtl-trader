@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/edge.dart';
 import '../core/format.dart';
@@ -10,6 +11,7 @@ import '../core/subscription.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/models.dart';
 import '../services/journal_api.dart';
+import '../services/telemetry.dart';
 import '../ui/a11y.dart';
 import '../ui/balance_sheet.dart';
 import '../ui/motion.dart';
@@ -27,6 +29,7 @@ class DashboardScreen extends StatefulWidget {
     required this.api,
     required this.onOpenEdge,
     required this.onEdit,
+    this.onOpenTrade,
     this.onOpenImport,
     this.scopeBar,
   });
@@ -34,6 +37,9 @@ class DashboardScreen extends StatefulWidget {
   final JournalApi api;
   final VoidCallback onOpenEdge;
   final ValueChanged<String> onEdit;
+
+  /// Opens the trade form from the first-run guide and empty states.
+  final VoidCallback? onOpenTrade;
 
   /// Opens the import screen from the empty equity chart. Optional so the
   /// screen can still be built on its own.
@@ -168,6 +174,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               api: widget.api,
               data: data,
               onOpenEdge: widget.onOpenEdge,
+              onOpenTrade: widget.onOpenTrade,
               onEdit: widget.onEdit,
               onOpenImport: widget.onOpenImport,
               onAddBalance: _addBalance,
@@ -186,12 +193,14 @@ class _DashboardBody extends StatefulWidget {
     required this.onOpenEdge,
     required this.onEdit,
     required this.onAddBalance,
+    this.onOpenTrade,
     this.onOpenImport,
   });
 
   final JournalApi api;
   final DashboardData data;
   final VoidCallback onOpenEdge;
+  final VoidCallback? onOpenTrade;
   final ValueChanged<String> onEdit;
 
   /// Opens the monthly balance sheet. Lives on the shell's state because the
@@ -208,7 +217,40 @@ class _DashboardBodyState extends State<_DashboardBody> {
   static const List<int> _rangeDays = [7, 30, 90, 0];
   static const List<String> _rangeLabels = ['1W', '1M', '3M', 'ALL'];
 
+  /// Same key as the web guide. The guide is local to the device and shown
+  /// once to a zero-trade account.
+  static const String _onboardingKey = 'mtl.onboarding.v1';
   int _range = 1;
+  bool _onboardingChecked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _logWelcomeView();
+    });
+  }
+
+  /// The welcome desk is the onboarding; no modal sheet covers it. Log the
+  /// first view once so activation can be measured without nagging the user.
+  Future<void> _logWelcomeView() async {
+    if (widget.data.summary.totalTrades > 0) return;
+    if (_onboardingChecked) return;
+    _onboardingChecked = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getString(_onboardingKey) == 'done') return;
+      await prefs.setString(_onboardingKey, 'done');
+    } catch (_) {
+      // Storage failure must not hide the welcome desk or break the layout.
+    }
+    Telemetry.event('onboarding_view');
+  }
+
+  void _welcomeAction(String action, VoidCallback? callback) {
+    Telemetry.event('onboarding_action', {'action': action});
+    callback?.call();
+  }
 
   void _setRange(int index) {
     if (index == _range) return;
@@ -222,44 +264,68 @@ class _DashboardBodyState extends State<_DashboardBody> {
       '${date.day.toString().padLeft(2, '0')}';
 
   Widget _rangeBar() {
-    // Wrapped rather than a row: at a 2x text size the four pills and their
-    // labels are wider than a 320pt phone.
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (var index = 0; index < _rangeLabels.length; index++)
-          GestureDetector(
-            onTap: () => _setRange(index),
-            behavior: HitTestBehavior.opaque,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              height: 26,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: index == _range
-                    ? AppColors.primary.withAlpha(28)
-                    : Colors.transparent,
-                borderRadius: const BorderRadius.all(Radius.circular(7)),
-                border: Border.all(
-                  color: index == _range
-                      ? AppColors.primary.withAlpha(120)
-                      : AppColors.border,
-                ),
-              ),
-              child: Text(
-                _rangeLabels[index],
-                style: TextStyle(
-                  color: index == _range ? AppColors.primary : AppColors.muted,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.2,
+    // A single horizontal segmented control. Equal-width segments keep the
+    // row intact at 320pt and at 2x text, where four intrinsic pills do not
+    // fit on one line.
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          for (var index = 0; index < _rangeLabels.length; index++)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: index == _range,
+                label: _rangeLabels[index],
+                child: GestureDetector(
+                  onTap: () => _setRange(index),
+                  behavior: HitTestBehavior.opaque,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 6,
+                    ),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: index == _range
+                          ? AppColors.primary.withAlpha(28)
+                          : Colors.transparent,
+                      borderRadius: const BorderRadius.all(
+                        Radius.circular(6),
+                      ),
+                      border: Border.all(
+                        color: index == _range
+                            ? AppColors.primary.withAlpha(120)
+                            : Colors.transparent,
+                      ),
+                    ),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        _rangeLabels[index],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: index == _range
+                              ? AppColors.primary
+                              : AppColors.muted,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -272,6 +338,24 @@ class _DashboardBodyState extends State<_DashboardBody> {
     final onEdit = widget.onEdit;
     final onOpenEdge = widget.onOpenEdge;
     final onOpenImport = widget.onOpenImport;
+
+    if (summary.totalTrades == 0) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 110),
+        children: [
+          _SubscriptionNotice(api: api),
+          _WelcomeDesk(
+            onOpenTrade: widget.onOpenTrade,
+            onOpenImport: onOpenImport,
+            onAddBalance: widget.onAddBalance,
+            showBalance: data.deposits <= 0,
+            onAction: _welcomeAction,
+          ),
+        ],
+      );
+    }
+
     final edge = timeEdgeReport(data.timeStats);
     final hours = hourlySeries(data.timeStats);
     final rawDrawdown = _maxDrawdown(data.equity, data.deposits);
@@ -326,10 +410,6 @@ class _DashboardBodyState extends State<_DashboardBody> {
         // A lapsed plan is the first thing on the desk, not a detail inside
         // Account: access has stopped and renewing is the only way back in.
         _SubscriptionNotice(api: api),
-        if (summary.totalTrades == 0) ...[
-          _StartCard(onOpenEdge: onOpenEdge),
-          const SizedBox(height: 10),
-        ],
         Reveal(
           index: 0,
           child: _BalanceHero(
@@ -370,7 +450,6 @@ class _DashboardBodyState extends State<_DashboardBody> {
                 foot: l10n.monthTrades(todayTrades),
                 tone: todayTone,
                 semanticValue: pnlLabel(context, todayPnl),
-                icon: Icons.today,
               ),
               MetricCard(
                 label: l10n.deskThisWeek,
@@ -378,7 +457,6 @@ class _DashboardBodyState extends State<_DashboardBody> {
                 foot: l10n.monthTrades(weekTrades),
                 tone: weekTone,
                 semanticValue: pnlLabel(context, weekPnl),
-                icon: Icons.date_range,
               ),
               MetricCard(
                 label: l10n.maxDrawdown,
@@ -387,13 +465,11 @@ class _DashboardBodyState extends State<_DashboardBody> {
                     : '${drawdown.toStringAsFixed(1)}%',
                 foot: l10n.peakToTrough,
                 tone: drawdown >= 10 ? Tone.negative : Tone.neutral,
-                icon: Icons.trending_down,
               ),
               MetricCard(
                 label: l10n.deskMonthTrades,
                 value: '${summary.monthTrades}',
                 foot: l10n.winnersCount(summary.monthWins),
-                icon: Icons.receipt_long,
               ),
             ],
           ),
@@ -510,6 +586,12 @@ class _DashboardBodyState extends State<_DashboardBody> {
                 EmptyState(
                   icon: Icons.show_chart,
                   title: l10n.noFillsTitle,
+                  action: widget.onOpenTrade == null
+                      ? null
+                      : TextButton(
+                          onPressed: widget.onOpenTrade,
+                          child: Text(l10n.addFirstTrade),
+                        ),
                 )
               else
                 ...data.recentTrades.map(
@@ -600,6 +682,22 @@ class _BalanceHero extends StatelessWidget {
   final double? startBalance;
   final Widget? rangeBar;
 
+  String _netSummary(AppLocalizations l10n) {
+    final pnl = signedMoney(summary.totalPnl);
+    final pnlWithReturn = data.deposits > 0
+        ? '$pnl (${summary.totalPnl > 0 ? '+' : ''}'
+              '${percent(summary.totalPnl / data.deposits * 100)})'
+        : pnl;
+    final line = l10n.netSummary(
+      pnlWithReturn,
+      summary.totalTrades,
+      summary.wins,
+      summary.losses,
+    );
+    final flat = summary.breakeven;
+    return flat > 0 ? '$line · ${l10n.breakevenCount(flat)}' : line;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -619,7 +717,7 @@ class _BalanceHero extends StatelessWidget {
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      AppColors.primary.withAlpha(58),
+                      AppColors.primary.withAlpha(32),
                       AppColors.primary.withAlpha(0),
                     ],
                   ),
@@ -650,13 +748,17 @@ class _BalanceHero extends StatelessWidget {
                     // its own label.
                     Flexible(
                       child: Pill(
-                        text: (summary.totalPnl >= 0
-                                ? l10n.inProfit
-                                : l10n.inDrawdown)
+                        text: (summary.totalTrades == 0
+                                ? l10n.noTradesYet
+                                : summary.totalPnl >= 0
+                                    ? l10n.inProfit
+                                    : l10n.inDrawdown)
                             .toUpperCase(),
-                        tone: summary.totalPnl >= 0
-                            ? Tone.positive
-                            : Tone.negative,
+                        tone: summary.totalTrades == 0
+                            ? Tone.neutral
+                            : summary.totalPnl >= 0
+                                ? Tone.positive
+                                : Tone.negative,
                       ),
                     ),
                   ],
@@ -676,13 +778,17 @@ class _BalanceHero extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  l10n.netSummary(
-                    signedMoney(summary.totalPnl),
-                    summary.totalTrades,
-                    summary.wins,
-                    summary.losses,
-                  ),
+                  _netSummary(l10n),
                   style: TextStyle(color: AppColors.muted, fontSize: 11.5),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  l10n.balanceFormula,
+                  style: TextStyle(
+                    color: AppColors.faint,
+                    fontSize: kMinLabelSize,
+                    height: 1.3,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 if (rangeBar != null) ...[
@@ -718,7 +824,7 @@ class _BalanceHero extends StatelessWidget {
                                 ),
                         )
                       : ChartSemantics(
-                          label: l10n.a11yEquityCurve(
+                          label: l10n.a11yBalanceCurve(
                             signedMoney(data.equity.last.cumulative),
                           ),
                           child: _EquityChart(
@@ -938,10 +1044,18 @@ class _EquityChartState extends State<_EquityChart> {
                 if (index < 1 || index > points.length) {
                   return const SizedBox.shrink();
                 }
-                return Padding(
-                  padding: const EdgeInsets.only(top: 4),
+                return SideTitleWidget(
+                  axisSide: meta.axisSide,
+                  space: 4,
+                  // Keep the last date inside the plot instead of clipping it
+                  // at the right edge of the card.
+                  fitInside: SideTitleFitInsideData.fromTitleMeta(
+                    meta,
+                    distanceFromEdge: 2,
+                  ),
                   child: Text(
                     isoDayLabel(points[index - 1].day),
+                    maxLines: 1,
                     style: TextStyle(color: AppColors.faint, fontSize: 10.5),
                   ),
                 );
@@ -1277,50 +1391,172 @@ class _JournalRow extends StatelessWidget {
   }
 }
 
-class _StartCard extends StatelessWidget {
-  const _StartCard({required this.onOpenEdge});
+/// The first Desk a zero-trade account sees. It replaces the empty balance,
+/// zero KPI tiles, empty month and empty edge cards with one clear start, so
+/// the first screen tells the user what to do instead of showing blank totals.
+class _WelcomeDesk extends StatelessWidget {
+  const _WelcomeDesk({
+    required this.onOpenTrade,
+    required this.onOpenImport,
+    required this.onAddBalance,
+    required this.showBalance,
+    required this.onAction,
+  });
 
-  final VoidCallback onOpenEdge;
+  final VoidCallback? onOpenTrade;
+  final VoidCallback? onOpenImport;
+  final VoidCallback onAddBalance;
+  final bool showBalance;
+  final void Function(String action, VoidCallback? callback) onAction;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return FlatCard(
-      borderColor: AppColors.primary.withAlpha(80),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            l10n.startHere.toUpperCase(),
-            style: TextStyle(
-              color: AppColors.primary,
-              fontSize: kMinLabelSize,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FlatCard(
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
+          borderColor: AppColors.primary.withAlpha(70),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.startHere.toUpperCase(),
+                style: TextStyle(
+                  color: AppColors.primary,
+                  fontSize: kMinLabelSize,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                l10n.zeroWelcomeTitle,
+                style: TextStyle(
+                  color: AppColors.text,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.5,
+                  height: 1.16,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                l10n.zeroWelcomeBody,
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 12.5,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: onOpenTrade == null
+                      ? null
+                      : () => onAction('trade', onOpenTrade),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(
+                    l10n.startLogFirst,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+              if (onOpenImport != null) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => onAction('import', onOpenImport),
+                    icon: const Icon(Icons.upload_file, size: 18),
+                    label: Text(
+                      l10n.startImportHistory,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ],
+              if (showBalance) ...[
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton.icon(
+                    onPressed: () => onAction('balance', onAddBalance),
+                    icon: const Icon(
+                      Icons.account_balance_wallet_outlined,
+                      size: 17,
+                    ),
+                    label: Text(
+                      l10n.startSetBalance,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                l10n.zeroConnectHint,
+                style: TextStyle(
+                  color: AppColors.faint,
+                  fontSize: kMinLabelSize,
+                  height: 1.4,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            l10n.startHeadline,
-            style: TextStyle(
-              color: AppColors.text,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              height: 1.25,
-            ),
+        ),
+        const SizedBox(height: 10),
+        FlatCard(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.zeroNextTitle.toUpperCase(),
+                style: TextStyle(
+                  color: AppColors.primary,
+                  fontSize: kMinLabelSize,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _StartStep(number: '1', text: l10n.startStep1),
+              _StartStep(number: '2', text: l10n.startStep2),
+              _StartStep(number: '3', text: l10n.startStep3),
+            ],
           ),
-          const SizedBox(height: 10),
-          _StartStep(number: '1', text: l10n.startStep1),
-          _StartStep(number: '2', text: l10n.startStep2),
-          _StartStep(number: '3', text: l10n.startStep3),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: onOpenEdge,
-            style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            child: Text(l10n.seeTimeReport),
+        ),
+        const SizedBox(height: 10),
+        FlatCard(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.zeroAfterFirstTradeTitle,
+                style: TextStyle(
+                  color: AppColors.text,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  height: 1.3,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.zeroAfterFirstTradeBody,
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 12,
+                  height: 1.45,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1439,32 +1675,51 @@ class _MiniStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                label.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: onTap == null ? AppColors.faint : AppColors.primaryLight,
-                  fontSize: kMinLabelSize,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.3,
-                ),
+        if (onTap != null)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withAlpha(18),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: AppColors.primary.withAlpha(70)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label.toUpperCase(),
+                    style: TextStyle(
+                      color: AppColors.primaryLight,
+                      fontSize: kMinLabelSize,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                  const SizedBox(width: 3),
+                  Icon(Icons.add_rounded, size: 13, color: AppColors.primary),
+                ],
               ),
             ),
-            // The plus is the affordance: a label that only looks tappable is
-            // a tap most customers never make.
-            if (onTap != null) ...[
-              const SizedBox(width: 3),
-              Icon(Icons.add_rounded, size: 12, color: AppColors.primary),
-            ],
-          ],
-        ),
+          )
+        else
+          Text(
+            label.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: AppColors.faint,
+              fontSize: kMinLabelSize,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.3,
+            ),
+          ),
         const SizedBox(height: 3),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -1481,12 +1736,20 @@ class _MiniStat extends StatelessWidget {
       ],
     );
     if (onTap == null) return body;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: body,
+    return Semantics(
+      button: true,
+      label: '$label $value, ${l10n.balanceAction}',
+      excludeSemantics: true,
+      child: Tooltip(
+        message: l10n.balanceAction,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: body,
+          ),
+        ),
       ),
     );
   }

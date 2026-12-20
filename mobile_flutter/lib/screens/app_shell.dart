@@ -3,7 +3,9 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/format.dart';
 import '../core/journal_freshness.dart';
@@ -50,6 +52,11 @@ class _AppShellState extends State<AppShell>
   int _deskScope = 0;
   int _reload = 0;
   DateTime? _calendarDay;
+
+  /// The exit rating prompt is shown at most once per day. A trader can still
+  /// find the permanent rate link in the Account tab.
+  static const String _exitRateDayKey = 'rating.exitPromptDay.v1';
+  bool _exitPromptOpen = false;
 
   /// Screens are built on first visit and kept mounted. Building all five (and
   /// firing five sets of queries) on launch is what made the first frames
@@ -358,12 +365,12 @@ class _AppShellState extends State<AppShell>
               ),
               TextButton(
                 onPressed: _openNeedsDetails,
-                child: const Text('Add'),
+                child: Text(l10n.commonAdd),
               ),
               IconButton(
                 onPressed: () => setState(() => _needsDetails = null),
                 icon: Icon(Icons.close, size: 18, color: AppColors.faint),
-                tooltip: 'Dismiss',
+                tooltip: l10n.commonDismiss,
               ),
             ],
           ),
@@ -483,6 +490,7 @@ class _AppShellState extends State<AppShell>
             api: _api,
             onOpenEdge: _openEdge,
             onOpenDay: _openDay,
+            onCreate: _openTrade,
             header: _deskScopeBar(),
           );
         }
@@ -490,6 +498,7 @@ class _AppShellState extends State<AppShell>
           key: ValueKey('dashboard-$_reload'),
           api: _api,
           onOpenEdge: _openEdge,
+          onOpenTrade: _openTrade,
           onEdit: (id) => _openTrade(tradeId: id),
           onOpenImport: _openImport,
           scopeBar: _deskScopeBar(),
@@ -500,6 +509,7 @@ class _AppShellState extends State<AppShell>
           api: _api,
           onEdit: (id) => _openTrade(tradeId: id),
           onDataChanged: _invalidate,
+          onCreate: _openTrade,
         );
       case 2:
         return CalendarScreen(
@@ -522,6 +532,103 @@ class _AppShellState extends State<AppShell>
     }
   }
 
+  String _exitRateDayStamp() {
+    final now = DateTime.now();
+    final month = now.month.toString().padLeft(2, '0');
+    final day = now.day.toString().padLeft(2, '0');
+    return '${now.year}-$month-$day';
+  }
+
+  Future<bool> _shouldShowExitRatePrompt() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_exitRateDayKey) != _exitRateDayStamp();
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> _markExitRatePromptShown() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_exitRateDayKey, _exitRateDayStamp());
+    } catch (_) {
+      // Storage is best-effort. Showing the prompt is still safe.
+    }
+  }
+
+  Future<bool> _openStoreListing() async {
+    final uri = Uri.parse(
+      'https://play.google.com/store/apps/details?id=com.mtltrader.app',
+    );
+    try {
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Runs when the back action would leave the app from the Desk root.
+  Future<void> _handleExitRequest() async {
+    if (_exitPromptOpen) return;
+    _exitPromptOpen = true;
+    try {
+      if (!await _shouldShowExitRatePrompt()) {
+        await SystemNavigator.pop();
+        return;
+      }
+      await _markExitRatePromptShown();
+      if (!mounted) return;
+
+      final l10n = AppLocalizations.of(context);
+      final action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: Text(
+            l10n.exitRateTitle,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          content: Text(
+            l10n.exitRateBody,
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 12.5,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'exit'),
+              child: Text(l10n.exitRateNotNow),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'rate'),
+              child: Text(l10n.exitRateRate),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+
+      if (action == 'rate') {
+        final opened = await _openStoreListing();
+        if (!mounted) return;
+        if (!opened) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.accountStoreFailed)),
+          );
+          return;
+        }
+      }
+      if (action == 'exit' || action == 'rate') {
+        await SystemNavigator.pop();
+      }
+    } finally {
+      _exitPromptOpen = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -540,13 +647,15 @@ class _AppShellState extends State<AppShell>
             // reads: the tab sits on top of the desk, not beside it. Only the
             // desk itself, in its cockpit scope, closes the app.
             child: PopScope(
-              canPop: _index == 0 && _deskScope == 0,
+              canPop: false,
               onPopInvokedWithResult: (didPop, _) {
                 if (didPop) return;
                 if (_index != 0) {
                   _select(0);
                 } else if (_deskScope != 0) {
                   _setDeskScope(0);
+                } else {
+                  unawaited(_handleExitRequest());
                 }
               },
               child: FadeTransition(

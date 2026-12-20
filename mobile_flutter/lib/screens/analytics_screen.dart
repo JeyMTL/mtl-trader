@@ -24,12 +24,16 @@ class AnalyticsScreen extends StatefulWidget {
     required this.api,
     required this.onOpenEdge,
     required this.onOpenDay,
+    this.onCreate,
     this.header,
   });
 
   final JournalApi api;
   final VoidCallback onOpenEdge;
   final ValueChanged<DateTime> onOpenDay;
+
+  /// Opens the trade form from the empty state.
+  final VoidCallback? onCreate;
 
   /// Desk / Analytics, supplied by the shell. Optional so the screen still
   /// builds on its own.
@@ -162,6 +166,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   title: l10n.analyticsEmptyTitle,
                   body: l10n.analyticsEmptyBody,
                   icon: Icons.insights_outlined,
+                  action: widget.onCreate == null
+                      ? null
+                      : OutlinedButton(
+                          onPressed: widget.onCreate,
+                          child: Text(l10n.newTrade),
+                        ),
                 )
               else ...[
                 AiCoachCard(api: widget.api, summary: data.summary),

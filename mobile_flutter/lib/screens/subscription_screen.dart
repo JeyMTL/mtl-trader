@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../core/format.dart';
 import '../core/plans.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../core/subscription.dart';
 import '../models/models.dart';
 import '../services/journal_api.dart';
@@ -104,7 +105,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       products = await play.load();
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Google Play is not available on this device.');
+        final l10n = AppLocalizations.of(context);
+        setState(() => _error = l10n.subPlayUnavailable);
       }
       return;
     }
@@ -152,7 +154,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         : (purchase.purchaseID ?? '');
     if (token.isEmpty) {
       if (mounted) {
-        setState(() => _error = 'Google Play did not return a purchase token.');
+        final l10n = AppLocalizations.of(context);
+        setState(() => _error = l10n.subPlayNoToken);
       }
       return;
     }
@@ -165,12 +168,11 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       final active = asString(result['status']) == 'active';
       await _refresh();
       if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            active
-                ? 'Payment confirmed. Your plan is active.'
-                : 'Google Play is still processing the payment. Refresh in a minute.',
+            active ? l10n.subPaymentConfirmed : l10n.subPaymentPending,
           ),
         ),
       );
@@ -224,13 +226,14 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Subscription'),
+        title: Text(l10n.accountSubscription),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: l10n.refresh,
             onPressed: _refresh,
             icon: Icon(Icons.refresh, size: 20, color: AppColors.muted),
           ),
@@ -294,10 +297,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                 ],
                 const SizedBox(height: 10),
                 SectionTitle(
-                  title: 'Plans',
+                  title: l10n.subPlansTitle,
                   subtitle: _yearly
-                      ? 'Billed by Google Play once a year. Cancel any time in Play Store → Payments and subscriptions, and keep access until the period ends.'
-                      : 'Billed by Google Play monthly. Cancel any time in Play Store → Payments and subscriptions, and keep access until the period ends.',
+                      ? l10n.subBilledYearly
+                      : l10n.subBilledMonthly,
                 ),
                 // Play sells each cadence as its own base plan, so the toggle
                 // only chooses what is charged.
@@ -319,9 +322,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                         ? null
                         : _restorePurchases,
                     child: Text(
-                      _restoring
-                          ? 'Checking Google Play…'
-                          : 'Restore purchases',
+                      _restoring ? l10n.subCheckingPlay : l10n.subRestore,
                     ),
                   ),
                 ),
@@ -338,10 +339,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Payment is handled by Google Play, which stores '
-                          'your card and renews the plan. Cancel any time in '
-                          'Play Store → Payments and subscriptions; access '
-                          'runs to the end of the period you paid for.',
+                          l10n.subPlayNotice,
                           style: TextStyle(
                             color: AppColors.faint,
                             fontSize: 10.5,
@@ -364,6 +362,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   /// segmented control because two options read faster than a dropdown, and the
   /// yearly label has to fit on one line on a phone.
   Widget _cadenceToggle() {
+    final l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -387,7 +386,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    yearly ? 'Annual · 2 months free' : 'Monthly',
+                    yearly ? l10n.subCadenceAnnual : l10n.subCadenceMonthly,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color:
@@ -405,6 +404,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
 
   Widget _currentPlan(SubscriptionInfo info) {
+    final l10n = AppLocalizations.of(context);
+    final dateFormat = DateFormat('d MMM yyyy', Intl.getCurrentLocale());
     final active = info.state == SubscriptionState.active;
     final trial = info.state == SubscriptionState.trial;
 
@@ -449,14 +450,14 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           const SizedBox(height: 4),
           Text(
             info.maxTrades <= 0
-                ? 'Unlimited trades'
-                : '${info.maxTrades} trades / month',
+                ? l10n.subUnlimited
+                : l10n.subTradesPerMonth(info.maxTrades),
             style: TextStyle(color: AppColors.muted, fontSize: 11.5),
           ),
           if (trial && info.trialEndsAt != null) ...[
             const SizedBox(height: 2),
             Text(
-              'Trial ends ${DateFormat('d MMM yyyy').format(info.trialEndsAt!)}',
+              l10n.subTrialEnds(dateFormat.format(info.trialEndsAt!)),
               style: TextStyle(color: AppColors.faint, fontSize: 10.5),
             ),
           ],
@@ -464,10 +465,12 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             const SizedBox(height: 2),
             Text(
               info.cancelAtPeriodEnd
-                  ? 'Renewal stopped · access until '
-                      '${DateFormat('d MMM yyyy').format(info.periodEndsAt!)}'
-                  : 'Paid through '
-                      '${DateFormat('d MMM yyyy').format(info.periodEndsAt!)}',
+                  ? l10n.subRenewalStopped(
+                      dateFormat.format(info.periodEndsAt!),
+                    )
+                  : l10n.subPaidThrough(
+                      dateFormat.format(info.periodEndsAt!),
+                    ),
               style: TextStyle(color: AppColors.faint, fontSize: 10.5),
             ),
           ],
@@ -536,6 +539,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     required bool busy,
     required ProductDetails? product,
   }) {
+    final l10n = AppLocalizations.of(context);
     final sellable = product;
     final canBuy = canBuyWithPlay(
       current: current,
@@ -561,8 +565,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                 )
               : Text(
                   current
-                      ? (_yearly ? 'Switch to annual' : 'Current plan')
-                      : 'Subscribe with Google Play',
+                      ? (_yearly ? l10n.subSwitchAnnual : l10n.subCurrentPlan)
+                      : l10n.subSubscribePlay,
                 ),
         ),
         // Play returns nothing for a product that is not on sale in the buyer's
@@ -573,8 +577,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               _play == null
-                  ? 'Google Play is not available on this device.'
-                  : 'This plan is not on sale for your account yet.',
+                  ? l10n.subPlayUnavailable
+                  : l10n.subPlanNotOnSale,
               style: TextStyle(color: AppColors.faint, fontSize: 10.5),
             ),
           ),
@@ -596,6 +600,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     // price by country, tax and promotions, and showing ours next to the amount
     // Google actually charges is the kind of mismatch that turns into a support
     // ticket and a refund request.
+    final l10n = AppLocalizations.of(context);
     final playProduct =
         _playProducts[playProductIdFor(plan.id, _yearly ? 'year' : 'month')];
     return FlatCard(
@@ -630,7 +635,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       ),
                     ),
                     if (plan.popular)
-                      const Pill(text: 'POPULAR', tone: Tone.neutral),
+                      Pill(text: l10n.subPopular, tone: Tone.neutral),
                   ],
                 ),
               ),
@@ -656,7 +661,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                         ),
                       ),
                       Text(
-                        _yearly ? '/yr' : '/mo',
+                        _yearly ? l10n.subPerYear : l10n.subPerMonth,
                         style: TextStyle(
                           color: AppColors.faint,
                           fontSize: 10.5,
@@ -676,7 +681,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           if (_yearly && plan.annualPrice != null) ...[
             const SizedBox(height: 2),
             Text(
-              '${money(plan.annualPrice! / 12)}/mo · two months free',
+              l10n.subAnnualSaving(money(plan.annualPrice! / 12)),
               style: TextStyle(color: AppColors.success, fontSize: 10.5),
             ),
           ],

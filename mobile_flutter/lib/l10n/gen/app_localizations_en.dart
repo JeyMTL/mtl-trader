@@ -266,6 +266,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String breakevenCount(int count) {
+    return '$count BE';
+  }
+
+  @override
   String get importHistoryHint => 'Import history to plot the curve';
 
   @override
@@ -407,6 +412,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get startStep3 => 'Attach the chart screenshot and a voice note.';
 
   @override
+  String get startLogFirst => 'Log your first trade';
+
+  @override
+  String get startImportHistory => 'Import MT5 history';
+
+  @override
+  String get startSetBalance => 'Set starting balance';
+
+  @override
+  String get startSkip => 'I\'ll explore first';
+
+  @override
+  String get addFirstTrade => 'Add your first trade →';
+
+  @override
+  String get noTradesYet => 'No trades yet';
+
+  @override
   String get seeTimeReport => 'See the time report →';
 
   @override
@@ -516,7 +539,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get journalEmptyBody =>
-      'Tap + to journal a fill, or import your MT5 history on the web desk.';
+      'Tap + to journal a fill, or import your MT5 history in Account.';
 
   @override
   String get journalErrorTitle => 'Could not load the journal';
@@ -3382,4 +3405,205 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get referralRule4 =>
       'The free month is Basic. If you already pay for Basic or Pro, one month is added to your current renewal instead — you are never moved to a lower plan.';
+
+  @override
+  String get exitRateTitle => 'Enjoying MTL Ledger?';
+
+  @override
+  String get exitRateBody => 'Rate us on Play Store to support the app.';
+
+  @override
+  String get exitRateRate => 'Rate app';
+
+  @override
+  String get exitRateNotNow => 'Not now';
+
+  @override
+  String get calendarLatest => 'Latest';
+
+  @override
+  String get journalSessionUnavailable =>
+      'Session totals are unavailable right now.';
+
+  @override
+  String get commonAdd => 'Add';
+
+  @override
+  String get commonDismiss => 'Dismiss';
+
+  @override
+  String get edgePillBest => 'BEST';
+
+  @override
+  String get edgePillWeak => 'WEAK';
+
+  @override
+  String get propFirmEvaluation => 'Evaluation';
+
+  @override
+  String get propFirmIntro =>
+      'Set the rules your firm gave you. Every number below is computed from the trades in this journal, so a breach shows up here before the firm emails you about it.';
+
+  @override
+  String get marketViewTitle => 'Market view';
+
+  @override
+  String get marketViewDisabled =>
+      'The market view is switched off in this build.';
+
+  @override
+  String get subPlayUnavailable =>
+      'Google Play is not available on this device.';
+
+  @override
+  String get subPlayNoToken => 'Google Play did not return a purchase token.';
+
+  @override
+  String get subPaymentConfirmed => 'Payment confirmed. Your plan is active.';
+
+  @override
+  String get subPaymentPending =>
+      'Google Play is still processing the payment. Refresh in a minute.';
+
+  @override
+  String get subPlansTitle => 'Plans';
+
+  @override
+  String get subBilledYearly =>
+      'Billed by Google Play once a year. Cancel any time in Play Store → Payments and subscriptions, and keep access until the period ends.';
+
+  @override
+  String get subBilledMonthly =>
+      'Billed by Google Play monthly. Cancel any time in Play Store → Payments and subscriptions, and keep access until the period ends.';
+
+  @override
+  String get subCheckingPlay => 'Checking Google Play…';
+
+  @override
+  String get subRestore => 'Restore purchases';
+
+  @override
+  String get subPlayNotice =>
+      'Payment is handled by Google Play, which stores your card and renews the plan. Cancel any time in Play Store → Payments and subscriptions; access runs to the end of the period you paid for.';
+
+  @override
+  String get subCadenceAnnual => 'Annual · 2 months free';
+
+  @override
+  String get subCadenceMonthly => 'Monthly';
+
+  @override
+  String get subUnlimited => 'Unlimited trades';
+
+  @override
+  String subTradesPerMonth(int count) {
+    return '$count trades / month';
+  }
+
+  @override
+  String subTrialEnds(String date) {
+    return 'Trial ends $date';
+  }
+
+  @override
+  String subRenewalStopped(String date) {
+    return 'Renewal stopped · access until $date';
+  }
+
+  @override
+  String subPaidThrough(String date) {
+    return 'Paid through $date';
+  }
+
+  @override
+  String get subSwitchAnnual => 'Switch to annual';
+
+  @override
+  String get subCurrentPlan => 'Current plan';
+
+  @override
+  String get subSubscribePlay => 'Subscribe with Google Play';
+
+  @override
+  String get subPlanNotOnSale =>
+      'This plan is not on sale for your account yet.';
+
+  @override
+  String get subPopular => 'POPULAR';
+
+  @override
+  String get subPerYear => '/yr';
+
+  @override
+  String get subPerMonth => '/mo';
+
+  @override
+  String subAnnualSaving(String price) {
+    return '$price/mo · two months free';
+  }
+
+  @override
+  String get marketViewDarkChart => 'Dark chart';
+
+  @override
+  String get marketViewLightChart => 'Light chart';
+
+  @override
+  String get marketViewIntro =>
+      'Live market prices from TradingView. This is not your journal and not your broker\'s feed — a free public chart while the journaled chart is offline.';
+
+  @override
+  String get marketViewSearchHint => 'Search pairs and currencies';
+
+  @override
+  String get marketViewDisclaimer =>
+      'Prices are supplied by TradingView and may be delayed or indicative. Your broker\'s executable price is the one in your terminal.';
+
+  @override
+  String get marketViewSearchA11y => 'Search instruments';
+
+  @override
+  String marketViewInstrumentA11y(String hint) {
+    return 'Instrument $hint, search';
+  }
+
+  @override
+  String marketViewNoMatch(String symbol) {
+    return 'No market view for “$symbol”. The pairs here are the ones TradingView publishes; anything else stays in your terminal.';
+  }
+
+  @override
+  String get balanceFormula => 'Deposits + net P/L';
+
+  @override
+  String a11yBalanceCurve(String change) {
+    return 'Account balance curve. $change from trading since the first recorded day.';
+  }
+
+  @override
+  String get accountDataDeletion => 'Delete account or export data';
+
+  @override
+  String get accountLinkFailed => 'Could not open the link.';
+
+  @override
+  String get zeroWelcomeTitle => 'Welcome to MTL Ledger';
+
+  @override
+  String get zeroWelcomeBody =>
+      'Your trading performance starts here. Log your first trade, add a chart and notes, and see which hours pay.';
+
+  @override
+  String get zeroNextTitle => 'How it works';
+
+  @override
+  String get zeroAfterFirstTradeTitle =>
+      'What the Desk shows after your first trade';
+
+  @override
+  String get zeroAfterFirstTradeBody =>
+      'Your balance and performance curve, today and this week, your time-of-day edge, and your recent fills. Until then, this page stays clean — no empty stats and no sample numbers.';
+
+  @override
+  String get zeroConnectHint => 'Use MT5? You can connect it later in Account.';
 }

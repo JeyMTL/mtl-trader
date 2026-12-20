@@ -14,6 +14,7 @@ import '../core/config.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../core/locale.dart';
 import '../core/referral.dart';
+import '../services/telemetry.dart';
 import '../ui/brand.dart';
 import '../ui/language_picker.dart';
 import '../ui/password_reset_sheet.dart';
@@ -263,6 +264,7 @@ class _LoginScreenState extends State<LoginScreen> {
         // whether or not a session came back.
         await ReferralCode.remember(null);
         if (response.user != null) {
+          Telemetry.event('sign_up', {'method': 'email'});
           _announceSignup(
             userId: response.user!.id,
             email: response.user!.email ?? _email.text.trim(),

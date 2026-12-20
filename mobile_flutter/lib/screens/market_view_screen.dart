@@ -7,6 +7,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/features.dart';
 import '../core/market_widget.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../ui/theme.dart';
 
 /// Market view: prices by TradingView, in TradingView's own WebView.
@@ -140,18 +141,18 @@ class _MarketViewScreenState extends State<MarketViewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Literal English, like the chart and the trade form it sits beside: those
-    // screens have not been moved onto language packs yet, and an ARB key would
-    // have to be filled in all 33 packs before the l10n test went green.
+    final l10n = AppLocalizations.of(context);
+    // The chart body and its pickers still carry literal English copy; the
+    // shell strings use the catalogue.
     if (!kMarketWidgetEnabled) {
       return Scaffold(
         backgroundColor: AppColors.background,
-        appBar: AppBar(title: const Text('Market view')),
+        appBar: AppBar(title: Text(l10n.marketViewTitle)),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-              'The market view is switched off in this build.',
+              l10n.marketViewDisabled,
               textAlign: TextAlign.center,
               style: TextStyle(color: AppColors.muted, fontSize: 13, height: 1.45),
             ),
@@ -181,10 +182,11 @@ class _MarketViewScreenState extends State<MarketViewScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Market view'),
+        title: Text(l10n.marketViewTitle),
         actions: [
           IconButton(
-            tooltip: _light ? 'Dark chart' : 'Light chart',
+            tooltip:
+                _light ? l10n.marketViewDarkChart : l10n.marketViewLightChart,
             onPressed: _toggleTheme,
             icon: Icon(
               _light ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
@@ -200,9 +202,7 @@ class _MarketViewScreenState extends State<MarketViewScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
             child: Text(
-              'Live market prices from TradingView. This is not your journal and '
-              "not your broker's feed — a free public chart while the journaled "
-              'chart is offline.',
+              l10n.marketViewIntro,
               style: TextStyle(
                 color: AppColors.muted,
                 fontSize: 11,
@@ -213,7 +213,7 @@ class _MarketViewScreenState extends State<MarketViewScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
             child: _SearchBar(
-              hint: 'Search pairs and currencies',
+              hint: l10n.marketViewSearchHint,
               onTap: _openSearch,
             ),
           ),
@@ -261,9 +261,7 @@ class _MarketViewScreenState extends State<MarketViewScreen> {
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    'Prices are supplied by TradingView and may be delayed or '
-                    "indicative. Your broker's executable price is the one in "
-                    'your terminal.',
+                    l10n.marketViewDisclaimer,
                     style: TextStyle(
                       color: AppColors.faint,
                       fontSize: 10.5,
@@ -283,6 +281,7 @@ class _MarketViewScreenState extends State<MarketViewScreen> {
   /// the portrait screen explains is a tap away behind the search sheet, so the
   /// chart is the frame rather than a panel inside it.
   Widget _landscapeBar() {
+    final l10n = AppLocalizations.of(context);
     return SizedBox(
       height: 38,
       child: Padding(
@@ -304,7 +303,8 @@ class _MarketViewScreenState extends State<MarketViewScreen> {
               child: SizedBox(height: 30, child: _intervalChips()),
             ),
             IconButton(
-              tooltip: _light ? 'Dark chart' : 'Light chart',
+              tooltip:
+                  _light ? l10n.marketViewDarkChart : l10n.marketViewLightChart,
               onPressed: _toggleTheme,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 32, height: 30),
@@ -358,9 +358,12 @@ class _SearchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Semantics(
       button: true,
-      label: value ? 'Instrument $hint, search' : 'Search instruments',
+      label: value
+          ? l10n.marketViewInstrumentA11y(hint)
+          : l10n.marketViewSearchA11y,
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
@@ -423,6 +426,7 @@ class _InstrumentSearchState extends State<_InstrumentSearch> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final results = marketInstrumentMatches(_query.text);
     final typed = _query.text.trim();
     return Padding(
@@ -457,7 +461,7 @@ class _InstrumentSearchState extends State<_InstrumentSearch> {
                   style: const TextStyle(fontSize: 14),
                   decoration: InputDecoration(
                     isDense: true,
-                    hintText: 'Search pairs and currencies',
+                    hintText: l10n.marketViewSearchHint,
                     prefixIcon: const Icon(Icons.search, size: 18),
                     contentPadding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
@@ -479,9 +483,7 @@ class _InstrumentSearchState extends State<_InstrumentSearch> {
                     ? Padding(
                         padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
                         child: Text(
-                          'No market view for “$typed”. The pairs here are the '
-                          'ones TradingView publishes; anything else stays in '
-                          'your terminal.',
+                          l10n.marketViewNoMatch(typed),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: AppColors.muted,

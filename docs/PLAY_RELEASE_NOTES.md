@@ -6,6 +6,137 @@ listing offers.
 
 The short line is for internal testing, where long notes are not needed.
 
+## 1.0.21 (24)
+
+This release adds a dedicated welcome Desk for new accounts, clarifies how the
+balance is built, and improves the Journal and Account links. Paste this block
+into the Play Console release notes box; the tags match the 7 store languages.
+
+```
+<en-US>
+A new welcome Desk now guides you to your first trade, and the Desk is cleaner.
+
+- New accounts see a clear start screen, not empty charts and zero stats
+- Log your first trade, import MT5 history, or set your starting balance
+- Balance now shows how it is built: deposits plus net profit and loss
+- Deposits has a clear add button; Journal and Account links are improved
+</en-US>
+<ar>
+شاشة ترحيب جديدة توجّهك إلى أول صفقة، ومكتب أنظف.
+
+- الحسابات الجديدة ترى شاشة بداية واضحة بدل الرسوم الفارغة والإحصاءات الصفرية
+- سجّل أول صفقة، أو استورد سجل MT5، أو اضبط رصيد البداية
+- الرصيد يوضح الآن كيف يُحسب: الودائع زائد صافي الربح والخسارة
+- زر واضح لإضافة الودائع، وتحسين روابط السجل والحساب
+</ar>
+<cs>
+Nové uvítací rozhraní Desk vás navede k prvnímu obchodu a přehled je čistší.
+
+- Nové účty vidí jasnou úvodní obrazovku místo prázdných grafů a nulových statistik
+- Zapište první obchod, importujte historii MT5 nebo nastavte počáteční zůstatek
+- Zůstatek nyní ukazuje výpočet: vklady plus čistý zisk a ztráta
+- Vklady mají jasné tlačítko pro přidání a vylepšili jsme odkazy v deníku a účtu
+</cs>
+<fr>
+Un nouvel accueil vous guide vers votre premier trade, et le Desk est plus clair.
+
+- Les nouveaux comptes voient un écran de départ clair, sans graphiques vides ni statistiques à zéro
+- Enregistrez votre premier trade, importez l'historique MT5 ou définissez votre solde de départ
+- Le solde montre maintenant son calcul : dépôts plus profit et perte nets
+- Les dépôts ont un bouton d'ajout clair, et les liens Journal et Compte sont améliorés
+</fr>
+<ja>
+新しいウェルカム画面が最初の取引へ案内し、Desk が見やすくなりました。
+
+- 新規アカウントでは空のグラフやゼロの統計ではなく、明確な開始画面を表示
+- 最初の取引を記録、MT5 の履歴をインポート、または開始残高を設定
+- 残高の計算方法を表示：入金プラス純損益
+- 入金に分かりやすい追加ボタンを追加し、ジャーナルとアカウントのリンクを改善
+</ja>
+<ko>
+새 환영 화면이 첫 거래로 안내하며 Desk가 더 깔끔해졌습니다.
+
+- 새 계정은 빈 차트와 0 통계 대신 명확한 시작 화면을 봅니다
+- 첫 거래를 기록하거나 MT5 기록을 가져오거나 시작 잔액을 설정하세요
+- 잔액 계산 방식을 표시합니다: 입금 플러스 순손익
+- 입금에 명확한 추가 버튼을 넣고 저널과 계정 링크를 개선했습니다
+</ko>
+<zh-CN>
+全新的欢迎界面会引导你完成第一笔交易，Desk 界面也更清爽。
+
+- 新账户会看到清晰的开始界面，而不是空图表和零数据
+- 记录第一笔交易、导入 MT5 历史或设置起始余额
+- 余额现在会说明计算方式：入金加净盈亏
+- 入金增加了清晰的添加按钮，并改进了日志和账户中的链接
+</zh-CN>
+```
+
+## 1.0.20 (23)
+
+The daily stop now keeps the MT5 lock on until the next trading day, the
+Android signup now tells the website to send the welcome email, and the lock
+screen has a quick rating link. Paste this block into the Play Console release
+notes box; the tags match the 7 store languages.
+
+```
+<en-US>
+The daily stop now keeps your MT5 lock on until your next trading day.
+
+- The lock clears only when your next trading day starts
+- Soft lock covers MT5 and keeps the journal open for review
+- Hard lock also closes the journal until your next trading day
+- New accounts get their welcome email faster, and the lock screen has a quick rating link
+</en-US>
+<ar>
+إيقاف اليوم يُبقي قفل MT5 مفعّلًا حتى يوم التداول التالي.
+
+- لا يُرفع القفل إلا عند بدء يوم التداول التالي
+- القفل المرن يغطي MT5 ويُبقي السجل مفتوحًا للمراجعة
+- القفل الصارم يُغلق السجل أيضًا حتى يوم التداول التالي
+- الحسابات الجديدة تستلم بريد الترحيب أسرع، وفي شاشة القفل رابط سريع لتقييم التطبيق
+</ar>
+<cs>
+Denní stop nyní nechává zámek MT5 zapnutý až do dalšího obchodního dne.
+
+- Zámek se uvolní až na začátku dalšího obchodního dne
+- Měkký zámek kryje MT5 a deník zůstává otevřený k prohlížení
+- Tvrdý zámek zavře i deník až do dalšího obchodního dne
+- Nové účty dostanou uvítací e-mail rychleji a zamčená obrazovka má rychlý odkaz na hodnocení
+</cs>
+<fr>
+L'arrêt quotidien garde maintenant le verrou MT5 actif jusqu'à votre prochaine journée de trading.
+
+- Le verrou se lève seulement au début de votre prochaine journée de trading
+- Le verrou souple couvre MT5 et laisse le journal ouvert pour consultation
+- Le verrou strict ferme aussi le journal jusqu'à votre prochaine journée de trading
+- Les nouveaux comptes reçoivent leur e-mail de bienvenue plus vite, et l'écran verrouillé propose un lien rapide pour noter l'application
+</fr>
+<ja>
+デイリーストップの MT5 ロックは、次の取引日まで継続するようになりました。
+
+- ロックは次の取引日の開始時にのみ解除されます
+- ソフトロックは MT5 をカバーし、ジャーナルは確認用に開いたままです
+- ハードロックは次の取引日までジャーナルも閉じます
+- 新規アカウントのウェルカムメールが早くなり、ロック画面からアプリをすぐ評価できます
+</ja>
+<ko>
+일일 손절이 이제 다음 거래일까지 MT5 잠금을 유지합니다.
+
+- 잠금은 다음 거래일이 시작될 때만 풀립니다
+- 소프트 잠금은 MT5를 가리고 저널은 검토용으로 열려 있습니다
+- 하드 잠금은 다음 거래일까지 저널도 닫습니다
+- 새 계정은 환영 이메일을 더 빨리 받고, 잠금 화면에서 앱을 바로 평가할 수 있습니다
+</ko>
+<zh-CN>
+每日止损现在会将 MT5 锁定保持到下一个交易日。
+
+- 锁定只会在下一个交易日开始时解除
+- 软锁定覆盖 MT5，日志保持打开以便复盘
+- 硬锁定还会关闭日志，直到下一个交易日
+- 新账户更快收到欢迎邮件，锁定屏幕还增加了快速评分入口
+</zh-CN>
+```
+
 ## 1.0.19 (22)
 
 The only new feature since 1.0.18 (21) is the **Invite friends** screen, so

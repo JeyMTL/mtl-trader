@@ -357,6 +357,13 @@ class AppLocalizationsPack extends AppLocalizations {
   }
 
   @override
+  String breakevenCount(int count) {
+    final template = _read('breakevenCount');
+    if (template == null) return _en.breakevenCount(count);
+    return _fill(template, <String, Object?>{'count': count});
+  }
+
+  @override
   String get importHistoryHint => _read('importHistoryHint') ?? _en.importHistoryHint;
 
   @override
@@ -477,6 +484,24 @@ class AppLocalizationsPack extends AppLocalizations {
 
   @override
   String get startStep3 => _read('startStep3') ?? _en.startStep3;
+
+  @override
+  String get startLogFirst => _read('startLogFirst') ?? _en.startLogFirst;
+
+  @override
+  String get startImportHistory => _read('startImportHistory') ?? _en.startImportHistory;
+
+  @override
+  String get startSetBalance => _read('startSetBalance') ?? _en.startSetBalance;
+
+  @override
+  String get startSkip => _read('startSkip') ?? _en.startSkip;
+
+  @override
+  String get addFirstTrade => _read('addFirstTrade') ?? _en.addFirstTrade;
+
+  @override
+  String get noTradesYet => _read('noTradesYet') ?? _en.noTradesYet;
 
   @override
   String get seeTimeReport => _read('seeTimeReport') ?? _en.seeTimeReport;
@@ -3331,4 +3356,207 @@ class AppLocalizationsPack extends AppLocalizations {
 
   @override
   String get referralRule4 => _read('referralRule4') ?? _en.referralRule4;
+
+  @override
+  String get exitRateTitle => _read('exitRateTitle') ?? _en.exitRateTitle;
+
+  @override
+  String get exitRateBody => _read('exitRateBody') ?? _en.exitRateBody;
+
+  @override
+  String get exitRateRate => _read('exitRateRate') ?? _en.exitRateRate;
+
+  @override
+  String get exitRateNotNow => _read('exitRateNotNow') ?? _en.exitRateNotNow;
+
+  @override
+  String get calendarLatest => _read('calendarLatest') ?? _en.calendarLatest;
+
+  @override
+  String get journalSessionUnavailable => _read('journalSessionUnavailable') ?? _en.journalSessionUnavailable;
+
+  @override
+  String get commonAdd => _read('commonAdd') ?? _en.commonAdd;
+
+  @override
+  String get commonDismiss => _read('commonDismiss') ?? _en.commonDismiss;
+
+  @override
+  String get edgePillBest => _read('edgePillBest') ?? _en.edgePillBest;
+
+  @override
+  String get edgePillWeak => _read('edgePillWeak') ?? _en.edgePillWeak;
+
+  @override
+  String get propFirmEvaluation => _read('propFirmEvaluation') ?? _en.propFirmEvaluation;
+
+  @override
+  String get propFirmIntro => _read('propFirmIntro') ?? _en.propFirmIntro;
+
+  @override
+  String get marketViewTitle => _read('marketViewTitle') ?? _en.marketViewTitle;
+
+  @override
+  String get marketViewDisabled => _read('marketViewDisabled') ?? _en.marketViewDisabled;
+
+  @override
+  String get subPlayUnavailable => _read('subPlayUnavailable') ?? _en.subPlayUnavailable;
+
+  @override
+  String get subPlayNoToken => _read('subPlayNoToken') ?? _en.subPlayNoToken;
+
+  @override
+  String get subPaymentConfirmed => _read('subPaymentConfirmed') ?? _en.subPaymentConfirmed;
+
+  @override
+  String get subPaymentPending => _read('subPaymentPending') ?? _en.subPaymentPending;
+
+  @override
+  String get subPlansTitle => _read('subPlansTitle') ?? _en.subPlansTitle;
+
+  @override
+  String get subBilledYearly => _read('subBilledYearly') ?? _en.subBilledYearly;
+
+  @override
+  String get subBilledMonthly => _read('subBilledMonthly') ?? _en.subBilledMonthly;
+
+  @override
+  String get subCheckingPlay => _read('subCheckingPlay') ?? _en.subCheckingPlay;
+
+  @override
+  String get subRestore => _read('subRestore') ?? _en.subRestore;
+
+  @override
+  String get subPlayNotice => _read('subPlayNotice') ?? _en.subPlayNotice;
+
+  @override
+  String get subCadenceAnnual => _read('subCadenceAnnual') ?? _en.subCadenceAnnual;
+
+  @override
+  String get subCadenceMonthly => _read('subCadenceMonthly') ?? _en.subCadenceMonthly;
+
+  @override
+  String get subUnlimited => _read('subUnlimited') ?? _en.subUnlimited;
+
+  @override
+  String subTradesPerMonth(int count) {
+    final template = _read('subTradesPerMonth');
+    if (template == null) return _en.subTradesPerMonth(count);
+    return _fill(template, <String, Object?>{'count': count});
+  }
+
+  @override
+  String subTrialEnds(String date) {
+    final template = _read('subTrialEnds');
+    if (template == null) return _en.subTrialEnds(date);
+    return _fill(template, <String, Object?>{'date': date});
+  }
+
+  @override
+  String subRenewalStopped(String date) {
+    final template = _read('subRenewalStopped');
+    if (template == null) return _en.subRenewalStopped(date);
+    return _fill(template, <String, Object?>{'date': date});
+  }
+
+  @override
+  String subPaidThrough(String date) {
+    final template = _read('subPaidThrough');
+    if (template == null) return _en.subPaidThrough(date);
+    return _fill(template, <String, Object?>{'date': date});
+  }
+
+  @override
+  String get subSwitchAnnual => _read('subSwitchAnnual') ?? _en.subSwitchAnnual;
+
+  @override
+  String get subCurrentPlan => _read('subCurrentPlan') ?? _en.subCurrentPlan;
+
+  @override
+  String get subSubscribePlay => _read('subSubscribePlay') ?? _en.subSubscribePlay;
+
+  @override
+  String get subPlanNotOnSale => _read('subPlanNotOnSale') ?? _en.subPlanNotOnSale;
+
+  @override
+  String get subPopular => _read('subPopular') ?? _en.subPopular;
+
+  @override
+  String get subPerYear => _read('subPerYear') ?? _en.subPerYear;
+
+  @override
+  String get subPerMonth => _read('subPerMonth') ?? _en.subPerMonth;
+
+  @override
+  String subAnnualSaving(String price) {
+    final template = _read('subAnnualSaving');
+    if (template == null) return _en.subAnnualSaving(price);
+    return _fill(template, <String, Object?>{'price': price});
+  }
+
+  @override
+  String get marketViewDarkChart => _read('marketViewDarkChart') ?? _en.marketViewDarkChart;
+
+  @override
+  String get marketViewLightChart => _read('marketViewLightChart') ?? _en.marketViewLightChart;
+
+  @override
+  String get marketViewIntro => _read('marketViewIntro') ?? _en.marketViewIntro;
+
+  @override
+  String get marketViewSearchHint => _read('marketViewSearchHint') ?? _en.marketViewSearchHint;
+
+  @override
+  String get marketViewDisclaimer => _read('marketViewDisclaimer') ?? _en.marketViewDisclaimer;
+
+  @override
+  String get marketViewSearchA11y => _read('marketViewSearchA11y') ?? _en.marketViewSearchA11y;
+
+  @override
+  String marketViewInstrumentA11y(String hint) {
+    final template = _read('marketViewInstrumentA11y');
+    if (template == null) return _en.marketViewInstrumentA11y(hint);
+    return _fill(template, <String, Object?>{'hint': hint});
+  }
+
+  @override
+  String marketViewNoMatch(String symbol) {
+    final template = _read('marketViewNoMatch');
+    if (template == null) return _en.marketViewNoMatch(symbol);
+    return _fill(template, <String, Object?>{'symbol': symbol});
+  }
+
+  @override
+  String get balanceFormula => _read('balanceFormula') ?? _en.balanceFormula;
+
+  @override
+  String a11yBalanceCurve(String change) {
+    final template = _read('a11yBalanceCurve');
+    if (template == null) return _en.a11yBalanceCurve(change);
+    return _fill(template, <String, Object?>{'change': change});
+  }
+
+  @override
+  String get accountDataDeletion => _read('accountDataDeletion') ?? _en.accountDataDeletion;
+
+  @override
+  String get accountLinkFailed => _read('accountLinkFailed') ?? _en.accountLinkFailed;
+
+  @override
+  String get zeroWelcomeTitle => _read('zeroWelcomeTitle') ?? _en.zeroWelcomeTitle;
+
+  @override
+  String get zeroWelcomeBody => _read('zeroWelcomeBody') ?? _en.zeroWelcomeBody;
+
+  @override
+  String get zeroNextTitle => _read('zeroNextTitle') ?? _en.zeroNextTitle;
+
+  @override
+  String get zeroAfterFirstTradeTitle => _read('zeroAfterFirstTradeTitle') ?? _en.zeroAfterFirstTradeTitle;
+
+  @override
+  String get zeroAfterFirstTradeBody => _read('zeroAfterFirstTradeBody') ?? _en.zeroAfterFirstTradeBody;
+
+  @override
+  String get zeroConnectHint => _read('zeroConnectHint') ?? _en.zeroConnectHint;
 }

@@ -39,7 +39,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
   /// tapped; the panel falls back to the latest traded day in the month.
   late DateTime? _selectedDay = widget.initialDay;
 
-  static final DateFormat _monthTitle = DateFormat('MMMM yyyy');
+  List<String> _weekdayLabels() {
+    final format = DateFormat('EEEEE', Intl.getCurrentLocale());
+    return [
+      for (var index = 0; index < 7; index++)
+        format.format(DateTime(2024, 1, 1 + index)),
+    ];
+  }
 
   Future<List<DailyPnlPoint>> _load() {
     final start = monthStart(_month);
@@ -60,6 +66,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   void _shiftMonth(int delta) {
     setState(() {
       _month = addMonths(_month, delta);
+      _selectedDay = null;
       _future = _load();
     });
   }
@@ -70,6 +77,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (!mounted || latest == null) return;
       setState(() {
         _month = monthStart(latest);
+        _selectedDay = latest;
         _future = _load();
       });
     } catch (_) {
@@ -145,7 +153,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Calendar',
+                      l10n.navCalendar,
                       style: TextStyle(
                         color: AppColors.text,
                         fontSize: 20,
@@ -161,9 +169,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       minimumSize: const Size(0, 32),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    child: const Text(
-                      'Latest',
-                      style: TextStyle(fontSize: 11.5),
+                    child: Text(
+                      l10n.calendarLatest,
+                      style: const TextStyle(fontSize: 11.5),
                     ),
                   ),
                 ],
@@ -188,7 +196,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                           child: Column(
                             children: [
                               Text(
-                                _monthTitle.format(_month),
+                                monthYear(_month),
                                 style: TextStyle(
                                   color: AppColors.text,
                                   fontSize: 14,
@@ -234,15 +242,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        for (final label in const [
-                          'M',
-                          'T',
-                          'W',
-                          'T',
-                          'F',
-                          'S',
-                          'S',
-                        ])
+                        for (final label in _weekdayLabels())
                           Expanded(
                             child: Center(
                               child: Text(
@@ -272,7 +272,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                             ),
                             TextButton(
                               onPressed: _refresh,
-                              child: const Text('Retry'),
+                              child: Text(l10n.retry),
                             ),
                           ],
                         ),
@@ -524,7 +524,9 @@ class _DaySummaryCard extends StatelessWidget {
                         child: Row(
                           children: [
                             Pill(
-                              text: trade.type.toUpperCase(),
+                              text: trade.type.toUpperCase() == 'SELL'
+                                  ? l10n.tradeSell
+                                  : l10n.tradeBuy,
                               tone: trade.type.toUpperCase() == 'BUY'
                                   ? Tone.positive
                                   : Tone.negative,
@@ -684,6 +686,7 @@ class _DaySheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -717,7 +720,7 @@ class _DaySheet extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              countNoun(point.trades, 'trade'),
+              l10n.monthTrades(point.trades),
               style: TextStyle(color: AppColors.faint, fontSize: 11),
             ),
             const SizedBox(height: 10),
@@ -779,7 +782,9 @@ class _DaySheet extends StatelessWidget {
                                   ),
                                 ),
                                 child: Text(
-                                  trade.type.toUpperCase(),
+                                  trade.type.toUpperCase() == 'SELL'
+                                      ? l10n.tradeSell
+                                      : l10n.tradeBuy,
                                   style: TextStyle(
                                     color: trade.type.toUpperCase() == 'BUY'
                                         ? AppColors.success
