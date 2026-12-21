@@ -6,6 +6,64 @@ listing offers.
 
 The short line is for internal testing, where long notes are not needed.
 
+## 1.0.22 (25)
+
+This release adds a quick first-login setup that shapes the Desk, the first
+action and the starting symbol. Paste this block into the Play Console release
+notes box; the tags match the 7 store languages.
+
+```
+<en-US>
+A quick first-login setup now shapes your Desk.
+
+- Four optional questions: what you trade, how you add trades, what to fix first, and what happens after a loss
+- Your answers tune the Desk, suggest a daily stop, and pick a starting symbol
+- Skip the questions or change your answers any time in Settings; they stay private to your account
+</en-US>
+<ar>
+إعداد سريع عند أول تسجيل دخول يخصّص لك مكتبك.
+
+- أربعة أسئلة اختيارية: ماذا تتداول، وكيف تضيف صفقاتك، وما تريد إصلاحه أولًا، وماذا يحدث بعد الخسارة
+- إجاباتك تضبط مكتبك وتقترح حدًا يوميًا وتختار رمز البداية
+- يمكنك تخطي الأسئلة أو تغيير إجاباتك لاحقًا من الإعدادات، وتبقى خاصة بحسابك
+</ar>
+<cs>
+Rychlé úvodní nastavení při prvním přihlášení přizpůsobí váš Desk.
+
+- Čtyři volitelné otázky: co obchodujete, jak přidáváte obchody, co chcete zlepšit první a co se stane po ztrátě
+- Odpovědi nastaví váš Desk, navrhnou denní stop a vyberou výchozí symbol
+- Otázky můžete přeskočit nebo odpovědi změnit kdykoli v Nastavení; zůstávají soukromé
+</cs>
+<fr>
+Un réglage rapide à la première connexion adapte votre Desk.
+
+- Quatre questions facultatives : ce que vous tradez, comment vous ajoutez vos trades, ce que vous voulez corriger d'abord et ce qui se passe après une perte
+- Vos réponses personnalisent le Desk, proposent un stop quotidien et choisissent un symbole de départ
+- Vous pouvez ignorer les questions ou modifier vos réponses dans Réglages ; elles restent privées
+</fr>
+<ja>
+初回ログイン時の簡単な設定で、Desk があなたに合わせて変わります。
+
+- 4つの任意の質問：主な取引銘柄、取引の追加方法、最初に直したいこと、負けた後の行動
+- 回答は Desk の表示、1日の終了ラインの提案、開始シンボルの選択に使われます
+- 質問はスキップでき、回答は設定でいつでも変更可能。回答はアカウント内に非公開で保存されます
+</ja>
+<ko>
+첫 로그인 시 간단한 설정으로 Desk가 내게 맞게 바뀝니다.
+
+- 네 가지 선택 질문: 주로 거래하는 시장, 거래를 추가하는 방법, 먼저 고치고 싶은 점, 손실 후 행동
+- 답변은 Desk 구성을 바꾸고 일일 손실 한도를 제안하며 시작 심볼을 선택합니다
+- 질문은 건너뛸 수 있고, 답변은 설정에서 언제든 변경하거나 지울 수 있으며 계정에 비공개로 저장됩니다
+</ko>
+<zh-CN>
+首次登录时的快速设置会调整你的 Desk。
+
+- 四个可选问题：主要交易品种、如何录入交易、最想先改进什么，以及亏损后的做法
+- 你的回答会调整 Desk、建议每日止损并选择默认品种
+- 可以跳过问题，也可随时在设置中修改或清除答案；答案仅保存在你的账户中
+</zh-CN>
+```
+
 ## 1.0.21 (24)
 
 This release adds a dedicated welcome Desk for new accounts, clarifies how the
