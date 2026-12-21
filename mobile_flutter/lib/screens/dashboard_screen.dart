@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/edge.dart';
 import '../core/format.dart';
+import '../core/onboarding.dart';
 import '../core/subscription.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/models.dart';
@@ -31,6 +32,7 @@ class DashboardScreen extends StatefulWidget {
     required this.onEdit,
     this.onOpenTrade,
     this.onOpenImport,
+    this.setup = const OnboardingAnswers(),
     this.scopeBar,
   });
 
@@ -44,6 +46,10 @@ class DashboardScreen extends StatefulWidget {
   /// Opens the import screen from the empty equity chart. Optional so the
   /// screen can still be built on its own.
   final VoidCallback? onOpenImport;
+
+  /// Saved first-login setup answers. Defaults to empty so the screen still
+  /// builds on its own in tests and before the read finishes.
+  final OnboardingAnswers setup;
 
   /// Desk / Analytics, drawn by the shell under the header. Optional for the
   /// same reason: the screen stands on its own in a test.
@@ -178,6 +184,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               onEdit: widget.onEdit,
               onOpenImport: widget.onOpenImport,
               onAddBalance: _addBalance,
+              setup: widget.setup,
             ),
           );
         },
@@ -195,6 +202,7 @@ class _DashboardBody extends StatefulWidget {
     required this.onAddBalance,
     this.onOpenTrade,
     this.onOpenImport,
+    required this.setup,
   });
 
   final JournalApi api;
@@ -207,6 +215,7 @@ class _DashboardBody extends StatefulWidget {
   /// desk has to reload once a change is stored.
   final VoidCallback onAddBalance;
   final VoidCallback? onOpenImport;
+  final OnboardingAnswers setup;
 
   @override
   State<_DashboardBody> createState() => _DashboardBodyState();
@@ -350,6 +359,8 @@ class _DashboardBodyState extends State<_DashboardBody> {
             onOpenImport: onOpenImport,
             onAddBalance: widget.onAddBalance,
             showBalance: data.deposits <= 0,
+            preferImport: widget.setup.entryMethod == 'import',
+            protectDay: hasLossRecoveryRisk(widget.setup.lossRecovery),
             onAction: _welcomeAction,
           ),
         ],
@@ -410,6 +421,10 @@ class _DashboardBodyState extends State<_DashboardBody> {
         // A lapsed plan is the first thing on the desk, not a detail inside
         // Account: access has stopped and renewing is the only way back in.
         _SubscriptionNotice(api: api),
+        if (hasLossRecoveryRisk(widget.setup.lossRecovery)) ...[
+          const SizedBox(height: 10),
+          const _LossRecoveryCard(),
+        ],
         Reveal(
           index: 0,
           child: _BalanceHero(
@@ -1400,6 +1415,8 @@ class _WelcomeDesk extends StatelessWidget {
     required this.onOpenImport,
     required this.onAddBalance,
     required this.showBalance,
+    required this.preferImport,
+    required this.protectDay,
     required this.onAction,
   });
 
@@ -1407,6 +1424,8 @@ class _WelcomeDesk extends StatelessWidget {
   final VoidCallback? onOpenImport;
   final VoidCallback onAddBalance;
   final bool showBalance;
+  final bool preferImport;
+  final bool protectDay;
   final void Function(String action, VoidCallback? callback) onAction;
 
   @override
@@ -1451,24 +1470,10 @@ class _WelcomeDesk extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: onOpenTrade == null
-                      ? null
-                      : () => onAction('trade', onOpenTrade),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text(
-                    l10n.startLogFirst,
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-              if (onOpenImport != null) ...[
-                const SizedBox(height: 8),
+              if (preferImport && onOpenImport != null) ...[
                 SizedBox(
                   width: double.infinity,
-                  child: OutlinedButton.icon(
+                  child: ElevatedButton.icon(
                     onPressed: () => onAction('import', onOpenImport),
                     icon: const Icon(Icons.upload_file, size: 18),
                     label: Text(
@@ -1477,6 +1482,52 @@ class _WelcomeDesk extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (onOpenTrade != null) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => onAction('trade', onOpenTrade),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text(
+                        l10n.startLogFirst,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                ],
+              ] else ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: onOpenTrade == null
+                        ? null
+                        : () => onAction('trade', onOpenTrade),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(
+                      l10n.startLogFirst,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+                if (onOpenImport != null) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => onAction('import', onOpenImport),
+                      icon: const Icon(Icons.upload_file, size: 18),
+                      label: Text(
+                        l10n.startImportHistory,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+              if (protectDay) ...[
+                const SizedBox(height: 10),
+                const _LossRecoveryCard(),
               ],
               if (showBalance) ...[
                 const SizedBox(height: 6),
@@ -1557,6 +1608,61 @@ class _WelcomeDesk extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Calm daily-limit suggestion when the trader said a loss can lead to another
+/// trade. It points to Rules instead of lecturing or blocking the app.
+class _LossRecoveryCard extends StatelessWidget {
+  const _LossRecoveryCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return FlatCard(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+      borderColor: AppColors.primary.withAlpha(70),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.shield_outlined, size: 17, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.setupLossRecoveryTitle,
+                  style: TextStyle(
+                    color: AppColors.text,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            l10n.setupLossRecoveryBody,
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 12,
+              height: 1.45,
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const RulesScreen()),
+              ),
+              child: Text(l10n.setupLossRecoveryAction),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

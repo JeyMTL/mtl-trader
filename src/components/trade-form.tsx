@@ -101,9 +101,20 @@ function labelForDateInput(value: string | null | undefined): string {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 }
 
-export function TradeForm({ mode, tradeId }: { mode: Mode; tradeId?: string }) {
+export function TradeForm({
+  mode,
+  tradeId,
+  initialSymbol,
+}: {
+  mode: Mode
+  tradeId?: string
+  initialSymbol?: string
+}) {
   const router = useRouter()
-  const [form, setForm] = useState<FormState>(EMPTY_FORM)
+  const [form, setForm] = useState<FormState>(() => ({
+    ...EMPTY_FORM,
+    symbol: initialSymbol ?? '',
+  }))
   const [loading, setLoading] = useState(mode === 'edit')
   const [saving, setSaving] = useState(false)
   const [showErrors, setShowErrors] = useState(false)

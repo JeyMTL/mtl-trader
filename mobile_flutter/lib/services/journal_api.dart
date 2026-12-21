@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/import_parser.dart';
+import '../core/onboarding.dart';
 import '../core/plans.dart';
 import '../models/ai_review.dart';
 import '../models/models.dart';
@@ -726,6 +727,32 @@ class JournalApi {
           .maybeSingle();
       return data == null ? const {} : asMap(data);
     }
+  }
+
+  /// The first-login setup answers, or null when the account has no row yet.
+  ///
+  /// Throws on a missing table or network error so the caller can stay quiet
+  /// instead of mistaking a failed read for an unanswered questionnaire.
+  Future<OnboardingAnswers?> onboardingAnswers() async {
+    final id = userId;
+    if (id == null) return null;
+    final row = await _db
+        .from('onboarding_answers')
+        .select('market, entry_method, focus, loss_recovery')
+        .eq('user_id', id)
+        .maybeSingle();
+    return row == null ? null : OnboardingAnswers.fromMap(asMap(row));
+  }
+
+  /// Saves or clears the first-login setup answers for this account.
+  /// Upsert keeps the row after a skip or clear, so the sheet is not shown
+  /// again on another device.
+  Future<void> saveOnboardingAnswers(OnboardingAnswers answers) async {
+    final id = userId;
+    if (id == null) throw StateError('not signed in');
+    await _db
+        .from('onboarding_answers')
+        .upsert(answers.toRow(id), onConflict: 'user_id');
   }
 
   /// Saves the settings that create the daily stop.

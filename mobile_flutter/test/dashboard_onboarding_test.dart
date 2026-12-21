@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:mtl_trader_mobile/core/onboarding.dart';
 import 'package:mtl_trader_mobile/l10n/gen/app_localizations.dart';
 import 'package:mtl_trader_mobile/models/models.dart';
 import 'package:mtl_trader_mobile/screens/dashboard_screen.dart';
@@ -116,5 +117,58 @@ void main() {
     expect(find.text('Welcome to MTL Ledger'), findsOneWidget);
     expect(find.text('Log your first trade'), findsOneWidget);
     expect(find.text('Set starting balance'), findsNothing);
+  });
+
+  testWidgets('an import answer leads with import and offers a daily-limit card',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'mtl.onboarding.v1': 'done',
+    });
+    tester.view.physicalSize = const Size(600, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    var openedImport = 0;
+    var openedTrade = 0;
+    await tester.pumpWidget(
+      _harness(
+        DashboardScreen(
+          api: _ZeroTradeApi(deposits: 4000),
+          onOpenEdge: () {},
+          onEdit: (_) {},
+          onOpenTrade: () => openedTrade++,
+          onOpenImport: () => openedImport++,
+          setup: const OnboardingAnswers(
+            market: 'metals',
+            entryMethod: 'import',
+            lossRecovery: 'sometimes',
+          ),
+        ),
+      ),
+    );
+    await _paint(tester);
+
+    expect(
+      find.ancestor(
+        of: find.text('Import MT5 history'),
+        matching: find.byType(ElevatedButton),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.ancestor(
+        of: find.text('Log your first trade'),
+        matching: find.byType(OutlinedButton),
+      ),
+      findsOneWidget,
+    );
+
+    expect(find.text('Protect your day'), findsOneWidget);
+    expect(find.text('Open Rules'), findsOneWidget);
+
+    await tester.tap(find.text('Import MT5 history'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(openedImport, 1);
+    expect(openedTrade, 0);
   });
 }

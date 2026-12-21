@@ -3559,4 +3559,121 @@ class AppLocalizationsPack extends AppLocalizations {
 
   @override
   String get zeroConnectHint => _read('zeroConnectHint') ?? _en.zeroConnectHint;
+
+  @override
+  String get setupTitle => _read('setupTitle') ?? _en.setupTitle;
+
+  @override
+  String get setupIntro => _read('setupIntro') ?? _en.setupIntro;
+
+  @override
+  String get setupQ1 => _read('setupQ1') ?? _en.setupQ1;
+
+  @override
+  String get setupQ1Forex => _read('setupQ1Forex') ?? _en.setupQ1Forex;
+
+  @override
+  String get setupQ1Metals => _read('setupQ1Metals') ?? _en.setupQ1Metals;
+
+  @override
+  String get setupQ1Indices => _read('setupQ1Indices') ?? _en.setupQ1Indices;
+
+  @override
+  String get setupQ1Crypto => _read('setupQ1Crypto') ?? _en.setupQ1Crypto;
+
+  @override
+  String get setupQ1Other => _read('setupQ1Other') ?? _en.setupQ1Other;
+
+  @override
+  String get setupQ2 => _read('setupQ2') ?? _en.setupQ2;
+
+  @override
+  String get setupQ2Manual => _read('setupQ2Manual') ?? _en.setupQ2Manual;
+
+  @override
+  String get setupQ2Import => _read('setupQ2Import') ?? _en.setupQ2Import;
+
+  @override
+  String get setupQ2Sync => _read('setupQ2Sync') ?? _en.setupQ2Sync;
+
+  @override
+  String get setupQ2Unsure => _read('setupQ2Unsure') ?? _en.setupQ2Unsure;
+
+  @override
+  String get setupQ3 => _read('setupQ3') ?? _en.setupQ3;
+
+  @override
+  String get setupQ3Discipline => _read('setupQ3Discipline') ?? _en.setupQ3Discipline;
+
+  @override
+  String get setupQ3Consistency => _read('setupQ3Consistency') ?? _en.setupQ3Consistency;
+
+  @override
+  String get setupQ3Review => _read('setupQ3Review') ?? _en.setupQ3Review;
+
+  @override
+  String get setupQ3Records => _read('setupQ3Records') ?? _en.setupQ3Records;
+
+  @override
+  String get setupQ4 => _read('setupQ4') ?? _en.setupQ4;
+
+  @override
+  String get setupQ4Hint => _read('setupQ4Hint') ?? _en.setupQ4Hint;
+
+  @override
+  String get setupQ4None => _read('setupQ4None') ?? _en.setupQ4None;
+
+  @override
+  String get setupQ4Sometimes => _read('setupQ4Sometimes') ?? _en.setupQ4Sometimes;
+
+  @override
+  String get setupQ4Often => _read('setupQ4Often') ?? _en.setupQ4Often;
+
+  @override
+  String get setupQ4Unsure => _read('setupQ4Unsure') ?? _en.setupQ4Unsure;
+
+  @override
+  String get setupPrivacy => _read('setupPrivacy') ?? _en.setupPrivacy;
+
+  @override
+  String get setupSkip => _read('setupSkip') ?? _en.setupSkip;
+
+  @override
+  String get setupSave => _read('setupSave') ?? _en.setupSave;
+
+  @override
+  String get setupSaving => _read('setupSaving') ?? _en.setupSaving;
+
+  @override
+  String get setupFailure => _read('setupFailure') ?? _en.setupFailure;
+
+  @override
+  String get setupSaved => _read('setupSaved') ?? _en.setupSaved;
+
+  @override
+  String get setupSettingsTitle => _read('setupSettingsTitle') ?? _en.setupSettingsTitle;
+
+  @override
+  String get setupSettingsBody => _read('setupSettingsBody') ?? _en.setupSettingsBody;
+
+  @override
+  String get setupSettingsEdit => _read('setupSettingsEdit') ?? _en.setupSettingsEdit;
+
+  @override
+  String get setupSettingsClear => _read('setupSettingsClear') ?? _en.setupSettingsClear;
+
+  @override
+  String get setupCleared => _read('setupCleared') ?? _en.setupCleared;
+
+  @override
+  String get setupNotSet => _read('setupNotSet') ?? _en.setupNotSet;
+
+  @override
+  String get setupLossRecoveryTitle => _read('setupLossRecoveryTitle') ?? _en.setupLossRecoveryTitle;
+
+  @override
+  String get setupLossRecoveryBody => _read('setupLossRecoveryBody') ?? _en.setupLossRecoveryBody;
+
+  @override
+  String get setupLossRecoveryAction => _read('setupLossRecoveryAction') ?? _en.setupLossRecoveryAction;
 }

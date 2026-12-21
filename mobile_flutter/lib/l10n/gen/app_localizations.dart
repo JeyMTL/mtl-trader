@@ -5969,6 +5969,240 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use MT5? You can connect it later in Account.'**
   String get zeroConnectHint;
+
+  /// No description provided for @setupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up your desk'**
+  String get setupTitle;
+
+  /// No description provided for @setupIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Four quick questions. All are optional. Your answers shape your setup.'**
+  String get setupIntro;
+
+  /// No description provided for @setupQ1.
+  ///
+  /// In en, this message translates to:
+  /// **'What do you trade most?'**
+  String get setupQ1;
+
+  /// No description provided for @setupQ1Forex.
+  ///
+  /// In en, this message translates to:
+  /// **'Forex'**
+  String get setupQ1Forex;
+
+  /// No description provided for @setupQ1Metals.
+  ///
+  /// In en, this message translates to:
+  /// **'Metals'**
+  String get setupQ1Metals;
+
+  /// No description provided for @setupQ1Indices.
+  ///
+  /// In en, this message translates to:
+  /// **'Indices'**
+  String get setupQ1Indices;
+
+  /// No description provided for @setupQ1Crypto.
+  ///
+  /// In en, this message translates to:
+  /// **'Crypto'**
+  String get setupQ1Crypto;
+
+  /// No description provided for @setupQ1Other.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get setupQ1Other;
+
+  /// No description provided for @setupQ2.
+  ///
+  /// In en, this message translates to:
+  /// **'How do you plan to get trades in?'**
+  String get setupQ2;
+
+  /// No description provided for @setupQ2Manual.
+  ///
+  /// In en, this message translates to:
+  /// **'Add by hand'**
+  String get setupQ2Manual;
+
+  /// No description provided for @setupQ2Import.
+  ///
+  /// In en, this message translates to:
+  /// **'Import MT5 history'**
+  String get setupQ2Import;
+
+  /// No description provided for @setupQ2Sync.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect MT5 for auto sync'**
+  String get setupQ2Sync;
+
+  /// No description provided for @setupQ2Unsure.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure yet'**
+  String get setupQ2Unsure;
+
+  /// No description provided for @setupQ3.
+  ///
+  /// In en, this message translates to:
+  /// **'What do you want to fix first?'**
+  String get setupQ3;
+
+  /// No description provided for @setupQ3Discipline.
+  ///
+  /// In en, this message translates to:
+  /// **'Discipline'**
+  String get setupQ3Discipline;
+
+  /// No description provided for @setupQ3Consistency.
+  ///
+  /// In en, this message translates to:
+  /// **'Consistency'**
+  String get setupQ3Consistency;
+
+  /// No description provided for @setupQ3Review.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviewing my trades'**
+  String get setupQ3Review;
+
+  /// No description provided for @setupQ3Records.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeping records'**
+  String get setupQ3Records;
+
+  /// No description provided for @setupQ4.
+  ///
+  /// In en, this message translates to:
+  /// **'After a losing trade, what usually happens next?'**
+  String get setupQ4;
+
+  /// No description provided for @setupQ4Hint.
+  ///
+  /// In en, this message translates to:
+  /// **'This helps us point you to the right protection, not judge you.'**
+  String get setupQ4Hint;
+
+  /// No description provided for @setupQ4None.
+  ///
+  /// In en, this message translates to:
+  /// **'I stop and follow my plan'**
+  String get setupQ4None;
+
+  /// No description provided for @setupQ4Sometimes.
+  ///
+  /// In en, this message translates to:
+  /// **'I sometimes re-enter to win it back'**
+  String get setupQ4Sometimes;
+
+  /// No description provided for @setupQ4Often.
+  ///
+  /// In en, this message translates to:
+  /// **'I often trade bigger or chase the loss'**
+  String get setupQ4Often;
+
+  /// No description provided for @setupQ4Unsure.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure yet'**
+  String get setupQ4Unsure;
+
+  /// No description provided for @setupPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Private to your account. You can change or clear these in Settings.'**
+  String get setupPrivacy;
+
+  /// No description provided for @setupSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip for now'**
+  String get setupSkip;
+
+  /// No description provided for @setupSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save my setup'**
+  String get setupSave;
+
+  /// No description provided for @setupSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving…'**
+  String get setupSaving;
+
+  /// No description provided for @setupFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save your setup. Check your connection and try again.'**
+  String get setupFailure;
+
+  /// No description provided for @setupSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup saved.'**
+  String get setupSaved;
+
+  /// No description provided for @setupSettingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Trading setup'**
+  String get setupSettingsTitle;
+
+  /// No description provided for @setupSettingsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your first-login answers shape your desk and first steps. They are private to your account. Change or clear them at any time.'**
+  String get setupSettingsBody;
+
+  /// No description provided for @setupSettingsEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit answers'**
+  String get setupSettingsEdit;
+
+  /// No description provided for @setupSettingsClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear my answers'**
+  String get setupSettingsClear;
+
+  /// No description provided for @setupCleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Your setup answers were cleared.'**
+  String get setupCleared;
+
+  /// No description provided for @setupNotSet.
+  ///
+  /// In en, this message translates to:
+  /// **'No answers saved yet.'**
+  String get setupNotSet;
+
+  /// No description provided for @setupLossRecoveryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Protect your day'**
+  String get setupLossRecoveryTitle;
+
+  /// No description provided for @setupLossRecoveryBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.'**
+  String get setupLossRecoveryBody;
+
+  /// No description provided for @setupLossRecoveryAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Rules'**
+  String get setupLossRecoveryAction;
 }
 
 class _AppLocalizationsDelegate

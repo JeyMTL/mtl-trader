@@ -1,13 +1,26 @@
 'use client'
 
 import { useState, useEffect, useCallback, type ChangeEvent } from 'react'
-import { User, CreditCard, Bell, Shield, Save, Wallet, Trash2, Palette, Loader2 } from 'lucide-react'
+import { User, CreditCard, Bell, Shield, Save, Wallet, Trash2, Palette, Loader2, SlidersHorizontal } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { authedFetch } from '@/lib/api'
 import { formatCurrency } from '@/lib/utils'
 import { useTheme, THEMES } from '@/lib/theme'
 import { useToast } from '@/components/toast'
 import { Avatar } from '@/components/avatar'
+import { OptionGroup } from '@/components/onboarding'
+import {
+  EMPTY_ONBOARDING_ANSWERS,
+  ENTRY_METHOD_OPTIONS,
+  FOCUS_OPTIONS,
+  LOSS_RECOVERY_OPTIONS,
+  MARKET_OPTIONS,
+  hasAnyOnboardingAnswer,
+  onboardingAnswersFromRow,
+  onboardingAnswersToRow,
+  type OnboardingAnswers,
+  type OnboardingAnswersRow,
+} from '@/lib/onboarding-questionnaire'
 import { deleteAvatarByUrl, uploadAvatar, validateAvatarFile } from '@/lib/avatar-upload'
 import { PLANS } from '@/lib/plans'
 import { subscriptionState, TRIAL_DAYS, type SubscriptionState } from '@/lib/subscription'
@@ -41,10 +54,13 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState('profile')
   // Which section most recently saved; a single boolean made both sections
   // flash "Saved!" whenever either one was stored.
-  const [saved, setSaved] = useState<'profile' | 'notifications' | null>(null)
+  const [saved, setSaved] = useState<'profile' | 'notifications' | 'setup' | null>(null)
   const [savingProfile, setSavingProfile] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [savingNotifications, setSavingNotifications] = useState(false)
+  const [setupAnswers, setSetupAnswers] = useState<OnboardingAnswers>({ ...EMPTY_ONBOARDING_ANSWERS })
+  const [savingSetup, setSavingSetup] = useState(false)
+  const [setupError, setSetupError] = useState('')
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [depAmount, setDepAmount] = useState('')
   const [depType, setDepType] = useState('deposit')
@@ -84,6 +100,7 @@ export default function SettingsPage() {
     { id: 'profile', name: 'Profile', icon: User },
     { id: 'balance', name: 'Balance', icon: Wallet },
     { id: 'appearance', name: 'Appearance', icon: Palette },
+    { id: 'setup', name: 'Trading setup', icon: SlidersHorizontal },
     { id: 'subscription', name: 'Subscription', icon: CreditCard },
     { id: 'notifications', name: 'Notifications', icon: Bell },
     { id: 'security', name: 'Security', icon: Shield },
@@ -130,8 +147,37 @@ export default function SettingsPage() {
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
     setDeposits(depData || [])
+
+    // A database without the onboarding migration still opens Settings; the
+    // Trading setup section simply reads as empty.
+    const { data: setupData, error: setupLoadError } = await supabase
+      .from('onboarding_answers')
+      .select('market, entry_method, focus, loss_recovery')
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (!setupLoadError) {
+      setSetupAnswers(onboardingAnswersFromRow((setupData ?? null) as OnboardingAnswersRow | null))
+    }
     setProfileLoading(false)
   }, [])
+
+  const handleSaveSetup = async (next: OnboardingAnswers, cleared = false) => {
+    if (!userId) return
+    setSavingSetup(true)
+    setSetupError('')
+    const { error } = await supabase
+      .from('onboarding_answers')
+      .upsert(onboardingAnswersToRow(userId, next), { onConflict: 'user_id' })
+    setSavingSetup(false)
+    if (error) {
+      setSetupError('Could not save your setup. Check your connection and try again.')
+      return
+    }
+    setSetupAnswers(next)
+    setSaved('setup')
+    setTimeout(() => setSaved(null), 2000)
+    if (cleared) toast('Setup answers cleared.')
+  }
 
   useEffect(() => {
     async function load() {
@@ -707,6 +753,75 @@ export default function SettingsPage() {
             </div>
           )}
 
+          {activeTab === 'setup' && (
+            <div className="bg-surface border border-border rounded-xl p-6 space-y-5">
+              <div>
+                <h2 className="text-lg font-semibold text-white">Trading setup</h2>
+                <p className="mt-1 text-sm leading-relaxed text-gray-400">
+                  Your first-login answers shape your desk and first steps. They are private to your account. Change or clear them at any time.
+                </p>
+              </div>
+
+              <div className="space-y-5">
+                <OptionGroup
+                  title="What do you trade most?"
+                  options={MARKET_OPTIONS}
+                  value={setupAnswers.market}
+                  onChange={(value) => setSetupAnswers((current) => ({ ...current, market: value }))}
+                />
+                <OptionGroup
+                  title="How do you plan to get trades in?"
+                  options={ENTRY_METHOD_OPTIONS}
+                  value={setupAnswers.entryMethod}
+                  onChange={(value) => setSetupAnswers((current) => ({ ...current, entryMethod: value }))}
+                />
+                <OptionGroup
+                  title="What do you want to fix first?"
+                  options={FOCUS_OPTIONS}
+                  value={setupAnswers.focus}
+                  onChange={(value) => setSetupAnswers((current) => ({ ...current, focus: value }))}
+                />
+                <OptionGroup
+                  title="After a losing trade, what usually happens next?"
+                  hint="This helps us point you to the right protection, not judge you."
+                  options={LOSS_RECOVERY_OPTIONS}
+                  value={setupAnswers.lossRecovery}
+                  onChange={(value) => setSetupAnswers((current) => ({ ...current, lossRecovery: value }))}
+                />
+              </div>
+
+              {setupError && (
+                <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
+                  {setupError}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveSetup(setupAnswers)}
+                  disabled={savingSetup}
+                  className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-white transition-colors hover:bg-primary-dark disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  {saved === 'setup' ? 'Saved!' : savingSetup ? 'Saving…' : 'Save Changes'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveSetup({ ...EMPTY_ONBOARDING_ANSWERS }, true)}
+                  disabled={savingSetup || !hasAnyOnboardingAnswer(setupAnswers)}
+                  className="flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-gray-300 transition-colors hover:border-primary hover:text-white disabled:opacity-40"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Clear my answers
+                </button>
+              </div>
+              <p className="text-xs leading-relaxed text-gray-500">
+                Saving or clearing these keeps them out of the first-login sheet on every device. The answers are included in your data export.
+              </p>
+            </div>
+          )}
+
           {activeTab === 'subscription' && (
             <div className="bg-surface border border-border rounded-xl p-6 space-y-6">
               <h2 className="text-lg font-semibold text-white">Subscription</h2>
@@ -934,7 +1049,7 @@ export default function SettingsPage() {
 
               <div className="pt-4 border-t border-border">
                 <h3 className="text-sm font-medium text-white mb-2">Your data</h3>
-                <p className="text-sm text-gray-400 mb-4">Download every trade, deposit, payment record and AI review we hold for you.</p>
+                <p className="text-sm text-gray-400 mb-4">Download every trade, deposit, payment record, AI review and setup answer we hold for you.</p>
                 <button
                   onClick={handleExportData}
                   className="flex items-center gap-2 px-4 py-2 border border-border text-gray-300 rounded-lg hover:text-white hover:border-primary transition-colors"

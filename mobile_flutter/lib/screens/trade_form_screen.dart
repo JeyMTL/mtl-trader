@@ -25,9 +25,18 @@ import 'symbol_picker_screen.dart';
 import 'package:mtl_trader_mobile/core/friendly_error.dart';
 
 class TradeFormScreen extends StatefulWidget {
-  const TradeFormScreen({super.key, this.tradeId, this.api});
+  const TradeFormScreen({
+    super.key,
+    this.tradeId,
+    this.api,
+    this.initialSymbol,
+  });
 
   final String? tradeId;
+
+  /// Starting symbol for a new trade, chosen from the first-login setup. Edit
+  /// mode ignores it and loads the saved trade's own symbol.
+  final String? initialSymbol;
 
   /// Injectable so the layout can be laid out in a test without a Supabase
   /// client; the app leaves it null and builds its own.
@@ -93,6 +102,8 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
     if (_isEdit) {
       _loading = true;
       _loadTrade();
+    } else if (widget.initialSymbol != null) {
+      _symbol.text = widget.initialSymbol!;
     }
     unawaited(_loadStrategyLabels());
   }

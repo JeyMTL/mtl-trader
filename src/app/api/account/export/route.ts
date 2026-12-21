@@ -26,16 +26,20 @@ export async function GET(req: Request) {
     const supabase = getAdminClient()
     const userId = user.id
 
-    const [profile, trades, deposits, paymentEvents, reviews, journalMedia] = await Promise.all([
+    const [profile, trades, deposits, paymentEvents, reviews, journalMedia, onboardingAnswers] = await Promise.all([
       supabase.from('users').select('*').eq('id', userId).maybeSingle(),
       supabase.from('trades').select('*').eq('user_id', userId).order('close_time', { ascending: true }),
       supabase.from('deposits').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
       supabase.from('payment_events').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
       supabase.from('ai_reviews').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
       supabase.from('trade_attachments').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+      supabase.from('onboarding_answers').select('*').eq('user_id', userId).maybeSingle(),
     ])
 
-    const failure = [profile, trades, deposits, paymentEvents, reviews, journalMedia]
+    // A database that has not applied the onboarding migration still exports
+    // the rest of the account instead of failing.
+    const missingOnboardingTable = onboardingAnswers.error?.code === '42P01'
+    const failure = [profile, trades, deposits, paymentEvents, reviews, journalMedia, missingOnboardingTable ? { error: null } : onboardingAnswers]
       .find((result) => result.error)
     if (failure?.error) {
       return apiError('account.export', failure.error, 500, 'Could not prepare your export.')
@@ -66,6 +70,7 @@ export async function GET(req: Request) {
       // Attachment metadata, including the private storage path. The files
       // themselves remain in the journal-media bucket.
       journalMedia: journalMedia.data ?? [],
+      onboardingAnswers: missingOnboardingTable ? null : (onboardingAnswers.data ?? null),
     }
 
     const filename = `mtl-trader-export-${new Date().toISOString().slice(0, 10)}.json`

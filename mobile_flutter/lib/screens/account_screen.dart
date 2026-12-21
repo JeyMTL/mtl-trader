@@ -5,12 +5,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/config.dart';
 import '../core/features.dart';
+import '../core/onboarding.dart';
 import '../core/subscription.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/models.dart';
 import '../services/alerts.dart';
 import '../services/journal_api.dart';
 import '../ui/language_picker.dart';
+import '../ui/onboarding_questionnaire.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import '../ui/zone_clock.dart';
@@ -71,6 +73,7 @@ class AccountScreen extends StatefulWidget {
     this.onOpenImport,
     this.onOpenBacktest,
     this.onOpenPropFirm,
+    this.onSetupChanged,
   });
 
   final JournalApi api;
@@ -90,6 +93,9 @@ class AccountScreen extends StatefulWidget {
   /// Opens the prop-firm evaluation. It has its own screen instead of a card on
   /// the desk, so the rule headroom is not buried among the dashboard tiles.
   final VoidCallback? onOpenPropFirm;
+
+  /// Lets the shell refresh the Desk after Trading setup changes or clears.
+  final ValueChanged<OnboardingAnswers>? onSetupChanged;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -111,6 +117,9 @@ class _AccountScreenState extends State<AccountScreen> {
   double _lossLimit = 0;
   int _maxTrades = 0;
   bool _lockLoading = true;
+  OnboardingAnswers _setup = const OnboardingAnswers();
+  bool _setupAvailable = true;
+  bool _setupLoading = true;
 
   @override
   void initState() {
@@ -124,6 +133,47 @@ class _AccountScreenState extends State<AccountScreen> {
       // The clock keeps the last known zone; the body reports the failure.
     });
     _loadDailyStop();
+    _loadSetup();
+  }
+
+  Future<void> _loadSetup() async {
+    try {
+      final row = await widget.api.onboardingAnswers();
+      if (!mounted) return;
+      setState(() {
+        _setup = row ?? const OnboardingAnswers();
+        _setupAvailable = true;
+        _setupLoading = false;
+      });
+    } catch (_) {
+      // A database without the onboarding migration hides the card instead of
+      // showing a save action that cannot work.
+      if (mounted) {
+        setState(() {
+          _setupAvailable = false;
+          _setupLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _editSetup() async {
+    final result = await showOnboardingQuestionnaireSheet(
+      context,
+      initial: _setup,
+      firstRun: false,
+      onSubmit: widget.api.saveOnboardingAnswers,
+    );
+    if (!mounted || result == null) return;
+    setState(() => _setup = result);
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    widget.onSetupChanged?.call(result);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(result.hasAny ? l10n.setupSaved : l10n.setupCleared),
+      ),
+    );
   }
 
   Future<void> _loadDailyStop() async {
@@ -341,6 +391,44 @@ class _AccountScreenState extends State<AccountScreen> {
             tiles[index],
             if (index != tiles.length - 1) const ListDivider(),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// The saved first-login answers with one way to edit or clear them. Hidden
+  /// when the table is unavailable so the action cannot fail in front of the
+  /// trader.
+  Widget _setupCard() {
+    final summary = setupAnswersSummary(_l10n, _setup);
+    return FlatCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionTitle(
+            title: _l10n.setupSettingsTitle,
+            subtitle: _l10n.setupSettingsBody,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            summary.isEmpty ? _l10n.setupNotSet : summary,
+            style: TextStyle(
+              color: summary.isEmpty ? AppColors.faint : AppColors.text,
+              fontSize: 12.5,
+              fontWeight: summary.isEmpty ? FontWeight.w500 : FontWeight.w600,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _editSetup,
+              icon: const Icon(Icons.tune, size: 16),
+              label: Text(_l10n.setupSettingsEdit),
+            ),
+          ),
         ],
       ),
     );
@@ -1045,6 +1133,10 @@ class _AccountScreenState extends State<AccountScreen> {
                 const SizedBox(height: 16),
                 _sectionLabel(_l10n.sectionTrading),
                 _dailyStopCard(),
+                if (!_setupLoading && _setupAvailable) ...[
+                  const SizedBox(height: 8),
+                  _setupCard(),
+                ],
                 const SizedBox(height: 8),
                 _tradingCard(),
                 const SizedBox(height: 16),

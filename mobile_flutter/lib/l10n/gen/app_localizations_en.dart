@@ -3606,4 +3606,127 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get zeroConnectHint => 'Use MT5? You can connect it later in Account.';
+
+  @override
+  String get setupTitle => 'Set up your desk';
+
+  @override
+  String get setupIntro =>
+      'Four quick questions. All are optional. Your answers shape your setup.';
+
+  @override
+  String get setupQ1 => 'What do you trade most?';
+
+  @override
+  String get setupQ1Forex => 'Forex';
+
+  @override
+  String get setupQ1Metals => 'Metals';
+
+  @override
+  String get setupQ1Indices => 'Indices';
+
+  @override
+  String get setupQ1Crypto => 'Crypto';
+
+  @override
+  String get setupQ1Other => 'Other';
+
+  @override
+  String get setupQ2 => 'How do you plan to get trades in?';
+
+  @override
+  String get setupQ2Manual => 'Add by hand';
+
+  @override
+  String get setupQ2Import => 'Import MT5 history';
+
+  @override
+  String get setupQ2Sync => 'Connect MT5 for auto sync';
+
+  @override
+  String get setupQ2Unsure => 'Not sure yet';
+
+  @override
+  String get setupQ3 => 'What do you want to fix first?';
+
+  @override
+  String get setupQ3Discipline => 'Discipline';
+
+  @override
+  String get setupQ3Consistency => 'Consistency';
+
+  @override
+  String get setupQ3Review => 'Reviewing my trades';
+
+  @override
+  String get setupQ3Records => 'Keeping records';
+
+  @override
+  String get setupQ4 => 'After a losing trade, what usually happens next?';
+
+  @override
+  String get setupQ4Hint =>
+      'This helps us point you to the right protection, not judge you.';
+
+  @override
+  String get setupQ4None => 'I stop and follow my plan';
+
+  @override
+  String get setupQ4Sometimes => 'I sometimes re-enter to win it back';
+
+  @override
+  String get setupQ4Often => 'I often trade bigger or chase the loss';
+
+  @override
+  String get setupQ4Unsure => 'Not sure yet';
+
+  @override
+  String get setupPrivacy =>
+      'Private to your account. You can change or clear these in Settings.';
+
+  @override
+  String get setupSkip => 'Skip for now';
+
+  @override
+  String get setupSave => 'Save my setup';
+
+  @override
+  String get setupSaving => 'Saving…';
+
+  @override
+  String get setupFailure =>
+      'Could not save your setup. Check your connection and try again.';
+
+  @override
+  String get setupSaved => 'Setup saved.';
+
+  @override
+  String get setupSettingsTitle => 'Trading setup';
+
+  @override
+  String get setupSettingsBody =>
+      'Your first-login answers shape your desk and first steps. They are private to your account. Change or clear them at any time.';
+
+  @override
+  String get setupSettingsEdit => 'Edit answers';
+
+  @override
+  String get setupSettingsClear => 'Clear my answers';
+
+  @override
+  String get setupCleared => 'Your setup answers were cleared.';
+
+  @override
+  String get setupNotSet => 'No answers saved yet.';
+
+  @override
+  String get setupLossRecoveryTitle => 'Protect your day';
+
+  @override
+  String get setupLossRecoveryBody =>
+      'A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.';
+
+  @override
+  String get setupLossRecoveryAction => 'Open Rules';
 }

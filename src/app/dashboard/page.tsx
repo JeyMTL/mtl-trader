@@ -2,6 +2,7 @@ import { createServerSupabase, requireServerUser } from '@/lib/supabase-server'
 import { logEvent } from '@/lib/log'
 import { DashboardView, type DashboardRecentTrade } from '@/components/dashboard-view'
 import { PropCompliance } from '@/components/prop-compliance'
+import { onboardingAnswersFromRow, type OnboardingAnswersRow } from '@/lib/onboarding-questionnaire'
 import {
   EMPTY_SUMMARY,
   EMPTY_TIME_STATS,
@@ -51,7 +52,7 @@ export default async function DashboardPage() {
   const monthStart = isoDay(new Date(now.getFullYear(), now.getMonth(), 1))
   const monthEnd = isoDay(new Date(now.getFullYear(), now.getMonth() + 1, 0))
 
-  const [summaryResult, equityResult, depositsResult, prefsResult, recentResult, dailyResult, timeResult, feedResult, sessionResult] = await Promise.all([
+  const [summaryResult, equityResult, depositsResult, prefsResult, recentResult, dailyResult, timeResult, feedResult, sessionResult, onboardingResult] = await Promise.all([
     supabase.rpc('trade_summary'),
     supabase.rpc('equity_curve'),
     supabase.rpc('deposits_total'),
@@ -71,6 +72,11 @@ export default async function DashboardPage() {
     supabase.rpc('journal_feed', { p_limit: 4 }),
     // The four UTC windows the chart shades and the journal filters by.
     supabase.rpc('session_stats'),
+    supabase
+      .from('onboarding_answers')
+      .select('market, entry_method, focus, loss_recovery')
+      .eq('user_id', user.id)
+      .maybeSingle(),
   ])
 
   if (summaryResult.error) {
@@ -106,6 +112,11 @@ export default async function DashboardPage() {
   // "This database predates the migration" and "you have no timed trades" are
   // the same empty array and very different advice.
   const sessionStatsMissing = Boolean(sessionResult.error)
+  // A database that has not applied the onboarding migration still renders
+  // the Desk; the setup answers simply read as empty.
+  const onboardingAnswers = onboardingResult.error
+    ? null
+    : onboardingAnswersFromRow(onboardingResult.data as OnboardingAnswersRow | null)
   const preferences: NotificationPreferences = prefsResult.data
     ? {
         notifications_journal_reminders: prefsResult.data.notifications_journal_reminders !== false,
@@ -127,6 +138,7 @@ export default async function DashboardPage() {
       journalFeed={journalFeed}
         sessionStats={Array.isArray(sessionStats) ? sessionStats : []}
         sessionStatsMissing={sessionStatsMissing}
+        onboardingAnswers={onboardingAnswers}
       />
     </div>
   )

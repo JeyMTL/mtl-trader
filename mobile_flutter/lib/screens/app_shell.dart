@@ -9,11 +9,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/format.dart';
 import '../core/journal_freshness.dart';
+import '../core/onboarding.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/alerts.dart';
 import '../services/journal_api.dart';
 import '../services/push.dart';
 import '../services/session_reminders.dart';
+import '../ui/onboarding_questionnaire.dart';
 import '../ui/theme.dart';
 import 'account_screen.dart';
 import 'analytics_screen.dart';
@@ -52,6 +54,12 @@ class _AppShellState extends State<AppShell>
   int _deskScope = 0;
   int _reload = 0;
   DateTime? _calendarDay;
+
+  /// First-login setup answers shared with the Desk and the trade form. The
+  /// first run is checked once per session so a missing table or an offline
+  /// launch can never block the House.
+  OnboardingAnswers _setup = const OnboardingAnswers();
+  bool _setupCheckStarted = false;
 
   /// The exit rating prompt is shown at most once per day. A trader can still
   /// find the permanent rate link in the Account tab.
@@ -100,6 +108,9 @@ class _AppShellState extends State<AppShell>
     // from the playbook row rather than only when the Rules screen is opened.
     unawaited(SessionReminders.sync());
     _startTradeWatch();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_checkOnboardingSetup());
+    });
     // The shell can outlive a sign-out and sign-in pair, and the session is not
     // always there on the first frame. Watching the auth stream is what makes
     // the sync arrive after a re-login without restarting the app.
@@ -112,12 +123,64 @@ class _AppShellState extends State<AppShell>
         // here rather than at startup is what makes a sign-in take effect.
         unawaited(PushService.start(_api));
         unawaited(SessionReminders.sync());
+        unawaited(_checkOnboardingSetup());
       } else if (state.event == AuthChangeEvent.signedOut) {
         _watchingUser = null;
         _tradeChannel?.unsubscribe();
         _tradeChannel = null;
+        _setup = const OnboardingAnswers();
+        _setupCheckStarted = false;
       }
     });
+  }
+
+  /// Shows the four-question setup sheet once for a new account. Existing
+  /// accounts never see it, and a saved or skipped row keeps it closed on every
+  /// device. A failed read stays quiet and leaves the Desk usable.
+  Future<void> _checkOnboardingSetup() async {
+    if (_setupCheckStarted) return;
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    _setupCheckStarted = true;
+
+    OnboardingAnswers answers = const OnboardingAnswers();
+    bool hasRow;
+    try {
+      final row = await _api.onboardingAnswers();
+      hasRow = row != null;
+      if (row != null) answers = row;
+    } catch (_) {
+      // Missing table or offline: keep the sheet closed and try again on the
+      // next sign-in or token refresh.
+      _setupCheckStarted = false;
+      return;
+    }
+    if (!mounted) return;
+
+    setState(() => _setup = answers);
+    if (answers.hasAny) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _invalidate();
+      });
+    }
+
+    final createdAt = DateTime.tryParse(user.createdAt);
+    if (!shouldAskOnboardingQuestionnaire(
+      accountCreatedAt: createdAt,
+      hasRow: hasRow,
+    )) {
+      return;
+    }
+
+    final result = await showOnboardingQuestionnaireSheet(
+      context,
+      initial: answers,
+      firstRun: true,
+      onSubmit: _api.saveOnboardingAnswers,
+    );
+    if (!mounted || result == null) return;
+    setState(() => _setup = result);
+    _invalidate();
   }
 
   @override
@@ -407,7 +470,13 @@ class _AppShellState extends State<AppShell>
 
   Future<void> _openTrade({String? tradeId}) async {
     final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => TradeFormScreen(tradeId: tradeId)),
+      MaterialPageRoute(
+        builder: (_) => TradeFormScreen(
+          tradeId: tradeId,
+          initialSymbol:
+              tradeId == null ? defaultSymbolForMarket(_setup.market) : null,
+        ),
+      ),
     );
     if (saved == true && mounted) {
       setState(() {
@@ -501,6 +570,7 @@ class _AppShellState extends State<AppShell>
           onOpenTrade: _openTrade,
           onEdit: (id) => _openTrade(tradeId: id),
           onOpenImport: _openImport,
+          setup: _setup,
           scopeBar: _deskScopeBar(),
         );
       case 1:
@@ -528,6 +598,11 @@ class _AppShellState extends State<AppShell>
           onOpenImport: _openImport,
           onOpenBacktest: _openBacktest,
           onOpenPropFirm: _openPropFirm,
+          onSetupChanged: (answers) {
+            if (!mounted) return;
+            setState(() => _setup = answers);
+            _invalidate();
+          },
         );
     }
   }

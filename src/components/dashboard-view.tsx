@@ -25,6 +25,7 @@ import {
   Mic,
   Plus,
   Settings,
+  Shield,
   TrendingDown,
   TrendingUp,
   Upload,
@@ -35,6 +36,7 @@ import { ChartTooltip } from '@/components/chart-tooltip'
 import { axisProps, gridProps, paddedDomain, useChartPalette } from '@/lib/chart-theme'
 import { Onboarding } from '@/components/onboarding'
 import { hourlySeries, timeEdgeReport, type EdgePeriod } from '@/lib/edge-window'
+import { hasLossRecoveryRisk, type OnboardingAnswers } from '@/lib/onboarding-questionnaire'
 import type {
   DailyPnlRow,
   EquityPoint,
@@ -65,6 +67,8 @@ interface DashboardViewProps {
   sessionStats: SessionWindowStat[]
   /** True when `session_stats` is missing from the database. */
   sessionStatsMissing: boolean
+  /** First-login setup answers, when this account has saved them. */
+  onboardingAnswers?: OnboardingAnswers | null
 }
 
 type ChartMode = 'equity' | 'daily'
@@ -244,6 +248,7 @@ export function DashboardView({
   journalFeed,
   sessionStats,
   sessionStatsMissing,
+  onboardingAnswers = null,
 }: DashboardViewProps) {
   const palette = useChartPalette()
   // Per-instance gradient id: a fixed one collides as soon as two equity charts
@@ -356,6 +361,8 @@ export function DashboardView({
     isWorkingDay &&
     !summary.has_trade_today
 
+  const preferImport = onboardingAnswers?.entryMethod === 'import'
+  const protectDay = hasLossRecoveryRisk(onboardingAnswers?.lossRecovery)
   const quickActions = [
     { href: '/dashboard/trades/new', label: 'Add trade', hint: 'Log a fill', icon: Plus },
     { href: '/dashboard/import', label: 'Import', hint: 'MT5 / CSV', icon: Upload },
@@ -374,18 +381,39 @@ export function DashboardView({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/dashboard/import" className="btn btn-secondary h-9 px-3 text-xs">
+          <Link
+            href="/dashboard/import"
+            className={cn('btn h-9 px-3 text-xs', preferImport ? 'btn-primary' : 'btn-secondary')}
+          >
             <Upload className="h-3.5 w-3.5" />
             Import
           </Link>
-          <Link href="/dashboard/trades/new" className="btn btn-primary h-9 px-3 text-xs">
+          <Link
+            href="/dashboard/trades/new"
+            className={cn('btn h-9 px-3 text-xs', preferImport ? 'btn-secondary' : 'btn-primary')}
+          >
             <ClipboardPenLine className="h-3.5 w-3.5" />
             Journal a trade
           </Link>
         </div>
       </header>
 
-      <Onboarding hasTrades={totalTrades > 0} />
+      <Onboarding />
+
+      {protectDay && (
+        <div className="panel flex flex-col gap-3 border-l-2 border-l-primary p-4 sm:flex-row sm:items-center">
+          <Shield className="h-4 w-4 shrink-0 text-primary" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-white">Protect your day</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-gray-500">
+              A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.
+            </p>
+          </div>
+          <Link href="/dashboard/playbook" className="btn btn-secondary h-9 shrink-0 px-3 text-xs">
+            Open Rules
+          </Link>
+        </div>
+      )}
 
       {showJournalReminder && (
         <div className="panel flex flex-col gap-3 border-l-2 border-l-primary p-4 sm:flex-row sm:items-center">
