@@ -41,10 +41,10 @@ Rychlé úvodní nastavení přizpůsobí váš Desk a recenze AI je hlubší.
 <fr>
 Un réglage rapide à la première connexion adapte votre Desk, et la revue IA est plus profonde.
 
-- Quatre questions facultatives : ce que vous tradez, comment vous ajoutez vos trades, ce que vous voulez corriger d'abord et ce qui se passe après une perte
-- Vos réponses personnalisent le Desk, proposent un stop quotidien et choisissent un symbole de départ
-- Vous pouvez ignorer les questions ou modifier vos réponses dans Réglages ; elles restent privées
-- La revue IA utilise maintenant le risque, la stratégie et les tags, et accepte votre question et une capture de graphique
+- Quatre questions facultatives : marché, ajout des trades, priorité et réaction après une perte
+- Vos réponses adaptent le Desk, proposent un stop quotidien et choisissent un symbole
+- Modifiez vos réponses dans Réglages ; elles restent privées
+- La revue IA utilise le risque, la stratégie et les tags, avec question et capture de graphique
 </fr>
 <ja>
 初回ログイン時の簡単な設定で Desk があなたに合わせて変わり、AI レビューも深くなりました。
