@@ -92,14 +92,16 @@ function chain(table: string) {
           return builder
         },
         neq: (column: string, value: unknown) => {
-          filters[`neq:${column}`] = value
+          const excluded = (filters.neq as [string, unknown][] | undefined) ?? []
+          excluded.push([column, value])
+          filters.neq = excluded
           return builder
         },
         then: (resolve: (value: unknown) => unknown) => {
           if (table === 'rate_limits') {
             return Promise.resolve({ error: null, count: 0 }).then(resolve)
           }
-          if (filters['neq:kind']) {
+          if (filters.neq) {
             state.purged.push({ table, filters })
             return Promise.resolve({ error: null, count: 0 }).then(resolve)
           }
@@ -191,11 +193,14 @@ beforeEach(() => {
 })
 
 describe('purgeOldState', () => {
-  it('keeps onboarding claims while older push events are purged', async () => {
+  it('keeps onboarding and nurture claims while older push events are purged', async () => {
     await purgeOldState(new Date('2026-12-25T00:00:00Z'))
 
     const events = state.purged.find((entry) => entry.table === 'push_events')
-    expect(events?.filters['neq:kind']).toBe('onboarding')
+    expect(events?.filters.neq).toEqual([
+      ['kind', 'onboarding'],
+      ['kind', 'nurture'],
+    ])
     expect(events?.filters['lt:created_at']).toBe('2026-12-18T00:00:00.000Z')
   })
 })

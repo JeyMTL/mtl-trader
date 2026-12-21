@@ -10,8 +10,9 @@
  * is turned off instead of failing every partner every month. Set both to turn
  * email on: the app sends partner statements, the morning daily recap
  * (`src/lib/daily-recap.ts`), the welcome email with the 7-day journal guide
- * (`src/lib/onboarding-email.ts`), and the trial-ending reminder
- * (`src/lib/trial-ending-email.ts`).
+ * (`src/lib/onboarding-email.ts`), the trial-ending reminder
+ * (`src/lib/trial-ending-email.ts`), and the behaviour nudges
+ * (`src/lib/nurture-email.ts`).
  */
 
 import { EMAIL_LOGO_BASE64, EMAIL_LOGO_CID } from './email-logo'

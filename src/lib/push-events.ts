@@ -44,6 +44,7 @@ export type PushKind =
   | 'daily_stop_release'
   | 'daily_recap'
   | 'onboarding'
+  | 'nurture'
 
 /** How far ahead a trial ending counts as news. */
 const TRIAL_NOTICE_HOURS = 24
@@ -440,8 +441,9 @@ export async function sweepDailyStops(maxUsers = 200): Promise<number> {
  * the tables the lock path touches on every poll. A day is enough for a limit
  * window, and a week is more than a push key ever needs: a stop's key is the day
  * plus the lift it followed, so nothing older than today can be matched again.
- * Onboarding rows are the exception: their `welcome` claim must outlive the
- * guide window forever so a one-time welcome can never be sent twice.
+ * Onboarding and nurture rows are the exceptions: their `welcome` and nudge
+ * claims must outlive the schedule forever so a one-time message can never be
+ * sent twice.
  */
 export async function purgeOldState(
   now: Date = new Date()
@@ -460,6 +462,7 @@ export async function purgeOldState(
     .delete({ count: 'exact' })
     .lt('created_at', weekAgo)
     .neq('kind', 'onboarding')
+    .neq('kind', 'nurture')
   if (events.error) {
     logEvent('warn', 'push_events.purge_push_events', { error: events.error.message })
   }

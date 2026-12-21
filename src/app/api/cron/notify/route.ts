@@ -10,6 +10,7 @@ import {
 } from '@/lib/push-events'
 import { sendDailyRecaps } from '@/lib/daily-recap'
 import { sendOnboardingGuides } from '@/lib/onboarding-email'
+import { sendNurtureEmails } from '@/lib/nurture-email'
 import { sendTrialEndingEmails } from '@/lib/trial-ending-email'
 
 /**
@@ -32,6 +33,10 @@ import { sendTrialEndingEmails } from '@/lib/trial-ending-email'
  *    missed it, then one guide email per local day for the first 7 days.
  *  - **Trial ending email.** One email per trial inside its last 24 hours,
  *    showing what the account loses on Free and what Basic or Pro keeps open.
+ *  - **Nurture nudges.** Getting started for a zero-trade account, finishing
+ *    an unjournaled import, and the first-week review. Runs after the other
+ *    email jobs, sends at most one nudge per user per day and three per week,
+ *    and stays quiet when another lifecycle email already went out that day.
  *
  * Safe to run repeatedly: `push_events` makes every send once-only. Authenticated
  * with `CRON_SECRET`, the same scheme `/api/admin/reconcile` accepts.
@@ -66,6 +71,9 @@ export async function GET(req: Request) {
     // The welcome fallback and the 7-day journal guide, one email per account
     // per local day. Accounts older than the guide window are not read.
     const onboarding = await sendOnboardingGuides()
+    // The three behaviour nudges run last so they can see today's guide, recap,
+    // trial-ending or welcome claim and stay quiet when the inbox is busy.
+    const nurture = await sendNurtureEmails()
     // And the two tables that only grow: ended rate-limit windows and push dedupe
     // rows older than any key that could still match.
     const purged = await purgeOldState()
@@ -79,6 +87,7 @@ export async function GET(req: Request) {
       recaps,
       trialEmails,
       onboarding,
+      nurture,
       purged,
     })
   } catch (error: unknown) {

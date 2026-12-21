@@ -133,6 +133,17 @@ nothing. Set `EMAIL_FROM` to an address on the domain verified in Resend, for
 example `MTL Ledger <support@mtlledger.com>`; replies go to that address. The `onboarding` object in the notify response reports counts
 (`welcome`, `guides`, `failed`, `optedOut`).
 
+The same notify run then sends at most one behaviour nudge per account per UTC
+day (`src/lib/nurture-email.ts`): a getting-started reminder for an account with
+no trades, a one-time reminder to add notes to an imported batch that has no
+completed entry, and a one-time first-week review when the account has at least
+five journaled trades or three trading days in its first week. Nudges wait
+behind the existing lifecycle mail: if a welcome, guide, recap or trial-ending
+email was claimed today, the nudge stays quiet. They are capped at three in a
+rolling seven days, respect `notifications_email = false`, and use the same
+`push_events` claims under `kind = 'nurture'`. The `nurture` object in the notify
+response reports `sent`, `failed`, `suppressed`, `capped` and `optedOut`.
+
 A cron that stops running does **not** fail the uptime probe — the probe only
 proves the app is reachable. The reconciliation cron is idempotent, so the safe
 response to a suspected missed run is triggering it manually from the Vercel
