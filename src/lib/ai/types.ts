@@ -6,8 +6,14 @@
 export interface TradeRecord {
   symbol?: string | null
   type?: string | null
+  entry_price?: number | string | null
+  exit_price?: number | string | null
+  stop_loss?: number | string | null
+  take_profit?: number | string | null
   pnl: number | string
   lot_size?: number | string | null
+  commission?: number | string | null
+  swap?: number | string | null
   open_time?: string | null
   close_time?: string | null
   created_at?: string | null
@@ -74,7 +80,34 @@ export interface EdgeStats {
   bySession: GroupStat[]
   byWeekday: GroupStat[]
   byHoldTime: GroupStat[]
+  byStrategy: GroupStat[]
+  byTag: GroupStat[]
+  byTimeframe: GroupStat[]
   noteCount: number
+
+  // Risk and execution context. `null` means the journal does not carry the
+  // fields needed to measure it, so the model must say the data is missing
+  // instead of treating it as zero.
+  rSample: number
+  avgR: number | null
+  medianR: number | null
+  bestR: number | null
+  worstR: number | null
+  plannedRRSample: number
+  avgPlannedRR: number | null
+  avgStopDistancePct: number | null
+  maxDrawdown: number | null
+  avgLotSize: number | null
+  avgLotAfterLoss: number | null
+  avgLotAfterWin: number | null
+  sizeChangeAfterLossPct: number | null
+  tradesAfterLoss: number
+  quickReentryAfterLoss: number
+  stopCount: number
+  targetCount: number
+  strategyCount: number
+  tagCount: number
+
   /** True when there is not enough data for a trustworthy review. */
   insufficient: boolean
   minSample: number
@@ -87,9 +120,16 @@ export interface EdgeStats {
  */
 export interface CoachInsight {
   label: string
-  dimension: 'symbol' | 'session' | 'symbol-session' | 'hour'
+  dimension:
+    | 'symbol'
+    | 'session'
+    | 'symbol-session'
+    | 'hour'
+    | 'strategy'
+    | 'tag'
+    | 'risk'
   trades: number
-  metric: 'expectancy' | 'winRate'
+  metric: 'expectancy' | 'winRate' | 'lotSize' | 'behaviour'
   value: number
   baseline: number
   /** Relative departure for expectancy, percentage points for win rate. */

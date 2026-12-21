@@ -274,11 +274,17 @@ class JournalApi {
     required int totalTrades,
     required double totalPnl,
     required double winRate,
+    String? question,
+    String? chartImage,
   }) async {
     final result = await _api('POST', '/api/ai/review', <String, dynamic>{
       'totalTrades': totalTrades,
       'totalPnl': totalPnl,
       'winRate': winRate,
+      if (question != null && question.trim().isNotEmpty)
+        'question': question.trim(),
+      if (chartImage != null && chartImage.isNotEmpty)
+        'chartImage': chartImage,
     });
     return AiReviewResult.fromBody(result.body);
   }

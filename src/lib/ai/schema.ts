@@ -11,16 +11,12 @@ export const MAX_FINDINGS = 5
 /**
  * Whether a review asks the model for a third list of "what to do next".
  *
- * Off: the model is never asked for it, so it does not appear in new reviews.
- * The parser below still reads an `actions` array if one arrives, and stored
- * reviews keep theirs — this switch only controls the request, not the data.
- * Set to `true` to bring the list back exactly as it was; the web panel and the
- * Flutter coach already render whatever they are given.
- *
- * The pre-switch implementation is kept on the `backup/ai-review-actions`
- * branch if the flag ever needs to be removed rather than flipped.
+ * On: the model returns up to five small, evidence-based next steps alongside
+ * strengths and risks. They must never be trade signals or specific entries,
+ * exits or position sizes — the prompt enforces that, and the normalizer keeps
+ * stored reviews working whether or not they carry actions.
  */
-export const REVIEW_ACTIONS_ENABLED = false
+export const REVIEW_ACTIONS_ENABLED = true
 export const DISCLAIMER = 'Generated from your own journal statistics.'
 
 export const REVIEW_JSON_SCHEMA = {

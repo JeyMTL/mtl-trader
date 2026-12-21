@@ -34,7 +34,9 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 // Upper bound on the trades read for one review. Recent history is what the
 // model can actually use, and it keeps the request bounded for large journals.
 const REVIEW_TRADE_LIMIT = 1000
-const MAX_CHART_BYTES = 4 * 1024 * 1024
+// Kept under the serverless request cap once base64 adds a third: a 3 MB
+// screenshot becomes about 4 MB of JSON and still fits beside the summary.
+const MAX_CHART_BYTES = 3 * 1024 * 1024
 const VISION_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
 /**
@@ -147,7 +149,7 @@ export async function POST(req: Request) {
       )
     }
 
-    const parsed = await readJsonBody<ReviewRequest>(req, { maxBytes: 2 * 1024 * 1024 })
+    const parsed = await readJsonBody<ReviewRequest>(req, { maxBytes: 5 * 1024 * 1024 })
     if (!parsed.ok) return parsed.response
     const input = parsed.value
     const hasShape =
@@ -166,7 +168,7 @@ export async function POST(req: Request) {
     // computed from rows this account actually owns.
     const { data: tradesForReview, error: tradesError } = await supabase
       .from('trades')
-      .select('symbol, type, pnl, lot_size, open_time, close_time, created_at, timeframe, strategy, notes, tags')
+      .select('symbol, type, entry_price, exit_price, stop_loss, take_profit, pnl, lot_size, commission, swap, open_time, close_time, created_at, timeframe, strategy, notes, tags')
       .eq('user_id', user.id)
       .order('close_time', { ascending: false })
       .limit(REVIEW_TRADE_LIMIT)

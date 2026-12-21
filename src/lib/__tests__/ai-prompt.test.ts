@@ -31,7 +31,29 @@ function stats(overrides: Partial<EdgeStats> = {}): EdgeStats {
     bySession: [],
     byWeekday: [],
     byHoldTime: [],
+    byStrategy: [],
+    byTag: [],
+    byTimeframe: [],
     noteCount: 5,
+    rSample: 0,
+    avgR: null,
+    medianR: null,
+    bestR: null,
+    worstR: null,
+    plannedRRSample: 0,
+    avgPlannedRR: null,
+    avgStopDistancePct: null,
+    maxDrawdown: null,
+    avgLotSize: null,
+    avgLotAfterLoss: null,
+    avgLotAfterWin: null,
+    sizeChangeAfterLossPct: null,
+    tradesAfterLoss: 0,
+    quickReentryAfterLoss: 0,
+    stopCount: 0,
+    targetCount: 0,
+    strategyCount: 0,
+    tagCount: 0,
     insufficient: false,
     minSample: 10,
     ...overrides,
@@ -124,6 +146,43 @@ describe('compactStats', () => {
     expect(compact.profitFactor).toBe('inf')
     expect(compact.winLossRatio).toBeNull()
   })
+
+  it('sends strategy, tag, timeframe and risk stats to the model', () => {
+    const compact = compactStats(
+      stats({
+        byStrategy: [group('Breakout', 300), group('Range', -120)],
+        byTag: [group('A+ setup', 250)],
+        byTimeframe: [group('M15', 180)],
+        strategyCount: 12,
+        tagCount: 9,
+        stopCount: 10,
+        targetCount: 8,
+        rSample: 10,
+        avgR: 0.4,
+        medianR: 0.2,
+        bestR: 2.1,
+        worstR: -1.1,
+        plannedRRSample: 8,
+        avgPlannedRR: 1.8,
+        avgStopDistancePct: 0.6,
+        maxDrawdown: 420,
+        avgLotSize: 0.2,
+        avgLotAfterLoss: 0.28,
+        sizeChangeAfterLossPct: 40,
+        tradesAfterLoss: 7,
+        quickReentryAfterLoss: 3,
+      })
+    ) as Record<string, unknown>
+    expect((compact.byStrategy as GroupStat[]).map((row) => row.key)).toEqual(['Breakout', 'Range'])
+    expect((compact.byTag as GroupStat[])[0].key).toBe('A+ setup')
+    expect((compact.byTimeframe as GroupStat[])[0].key).toBe('M15')
+    const risk = compact.risk as Record<string, unknown>
+    expect(risk.avgR).toBe(0.4)
+    expect(risk.avgPlannedRR).toBe(1.8)
+    expect(risk.maxDrawdownMoney).toBe(420)
+    expect(risk.sizeChangeAfterLossPct).toBe(40)
+    expect(risk.quickReentryAfterLoss).toBe(3)
+  })
 })
 
 describe('selectExamples', () => {
@@ -172,9 +231,11 @@ describe('prompts', () => {
     expect(system).toContain('Never recommend specific symbols')
   })
 
-  it('asks for the actions list only when the switch is on, and never for an answer field', () => {
+  it('asks for evidence-based actions and never for an answer field', () => {
     const system = buildSystemPrompt(false)
-    expect(system.includes('"actions"')).toBe(false)
+    expect(system.includes('"actions"')).toBe(true)
+    expect(system).toContain('Return 1 to 3 actions')
+    expect(system).toContain('quickReentryAfterLoss')
     // The response schema has no `answer` property, so the prompt must not ask
     // for one: the model would emit a field the normaliser drops.
     expect(system).not.toContain('"answer"')

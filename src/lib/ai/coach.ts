@@ -65,6 +65,17 @@ export function buildCoachInsights(
   }
 
   for (const trade of trades) {
+    const strategy = typeof trade.strategy === 'string' ? trade.strategy.trim() : ''
+    if (strategy) add('strategy', `Strategy: ${strategy}`, trade)
+    if (Array.isArray(trade.tags)) {
+      const seen = new Set<string>()
+      for (const rawTag of trade.tags) {
+        const tag = typeof rawTag === 'string' ? rawTag.trim() : ''
+        if (!tag || seen.has(tag)) continue
+        seen.add(tag)
+        add('tag', `Tag: ${tag}`, trade)
+      }
+    }
     const open = parseOpenDate(trade)
     if (!open) continue
     const session = sessionOf(open)
@@ -120,13 +131,54 @@ export function buildCoachInsights(
     })
   }
 
-  // Most specific evidence first: a symbol in a session explains more than the
-  // session alone, so the same story is not reported twice.
+  // Risk behaviour is the most actionable kind of pattern; setup and symbol
+  // buckets follow, with the broad session label last.
   const specificity: Record<CoachInsight['dimension'], number> = {
+    risk: 6,
     'symbol-session': 4,
     symbol: 3,
+    strategy: 2,
+    tag: 2,
     hour: 2,
     session: 1,
+  }
+
+  if (
+    stats.tradesAfterLoss >= 3 &&
+    stats.avgLotAfterLoss !== null &&
+    stats.avgLotSize !== null &&
+    stats.avgLotSize > 0 &&
+    stats.sizeChangeAfterLossPct !== null &&
+    Math.abs(stats.sizeChangeAfterLossPct) >= 10
+  ) {
+    const pct = stats.sizeChangeAfterLossPct
+    const increased = pct > 0
+    candidates.push({
+      label: 'Lot size after a loss',
+      dimension: 'risk',
+      trades: stats.tradesAfterLoss,
+      metric: 'lotSize',
+      value: stats.avgLotAfterLoss,
+      baseline: stats.avgLotSize,
+      deltaPct: pct,
+      tone: increased ? 'risk' : 'strength',
+      summary: `Lot size after a loss: ${stats.avgLotAfterLoss.toFixed(2)} vs ${stats.avgLotSize.toFixed(2)} average (${increased ? '+' : ''}${pct.toFixed(0)}%, ${stats.tradesAfterLoss} trades)`,
+    })
+  }
+
+  if (stats.quickReentryAfterLoss >= 3 && stats.tradesAfterLoss >= 3) {
+    const pct = (stats.quickReentryAfterLoss / stats.tradesAfterLoss) * 100
+    candidates.push({
+      label: 'Quick re-entry after a loss',
+      dimension: 'risk',
+      trades: stats.tradesAfterLoss,
+      metric: 'behaviour',
+      value: stats.quickReentryAfterLoss,
+      baseline: stats.tradesAfterLoss,
+      deltaPct: pct,
+      tone: 'risk',
+      summary: `${stats.quickReentryAfterLoss} of ${stats.tradesAfterLoss} trades opened within 15 minutes after a loss`,
+    })
   }
 
   candidates.sort(

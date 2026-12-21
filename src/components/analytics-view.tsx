@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useState, type ChangeEvent } from 'react'
 import Link from 'next/link'
 import { Target, DollarSign, AlertTriangle, Clock, Sparkles, Loader2, TrendingDown, TrendingUp } from 'lucide-react'
 import { formatCurrency, formatDuration, formatPercent } from '@/lib/utils'
@@ -178,6 +178,9 @@ export function AnalyticsView({ summary, equity, symbols, tagStats, breakdowns, 
   const [aiError, setAiError] = useState('')
   const [aiQuota, setAiQuota] = useState<AiQuota | null>(null)
   const [aiInsights, setAiInsights] = useState<CoachInsight[]>([])
+  const [aiQuestion, setAiQuestion] = useState('')
+  const [aiChart, setAiChart] = useState<{ name: string; dataUrl: string } | null>(null)
+  const [aiChartError, setAiChartError] = useState('')
 
   // The allowance is shown before it runs out, not discovered at the wall.
   // A failed fetch leaves the badge hidden; the review route still enforces.
@@ -395,8 +398,10 @@ export function AnalyticsView({ summary, equity, symbols, tagStats, breakdowns, 
           symbols: symbolData.slice(0, 20),
           weekdays: dayData,
           months: monthlyData,
-          // The route loads the note-bearing trades itself; sending the whole
-          // journal from the browser was the largest request in the app.
+          ...(aiQuestion.trim() ? { question: aiQuestion.trim() } : {}),
+          ...(aiChart ? { chartImage: aiChart.dataUrl } : {}),
+          // The route loads the full journal itself; sending the whole journal
+          // from the browser was the largest request in the app.
         }),
       })
       const data = await response.json() as {
@@ -417,6 +422,31 @@ export function AnalyticsView({ summary, equity, symbols, tagStats, breakdowns, 
       setAiError('Could not generate an AI review.')
     }
     setAiLoading(false)
+  }
+
+  const handleAiChartFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    setAiChartError('')
+    if (!file) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setAiChartError('Use a PNG, JPEG or WebP image.')
+      return
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setAiChartError('Use an image up to 3 MB.')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setAiChart({ name: file.name, dataUrl: reader.result })
+      } else {
+        setAiChartError('Could not read that image.')
+      }
+    }
+    reader.onerror = () => setAiChartError('Could not read that image.')
+    reader.readAsDataURL(file)
   }
 
   const renderFindings = (label: string, items: Finding[], color: string) =>
@@ -492,6 +522,53 @@ export function AnalyticsView({ summary, equity, symbols, tagStats, breakdowns, 
             {aiLoading ? 'Reviewing...' : 'Review My Journal'}
           </button>
         </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="ai-review-question" className="block text-xs font-medium text-gray-400 mb-1.5">
+              Ask about your journal (optional)
+            </label>
+            <input
+              id="ai-review-question"
+              type="text"
+              value={aiQuestion}
+              onChange={(event) => setAiQuestion(event.target.value)}
+              maxLength={500}
+              placeholder="Why do I lose on Fridays?"
+              disabled={aiLoading}
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-primary focus:outline-none disabled:opacity-50"
+            />
+          </div>
+          <div>
+            <label htmlFor="ai-review-chart" className="block text-xs font-medium text-gray-400 mb-1.5">
+              Chart screenshot (optional)
+            </label>
+            <input
+              id="ai-review-chart"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleAiChartFile}
+              disabled={aiLoading}
+              className="block w-full text-xs text-gray-400 file:mr-3 file:rounded-lg file:border-0 file:bg-surface-light file:px-3 file:py-2 file:text-xs file:text-gray-300 hover:file:bg-border disabled:opacity-50"
+            />
+          </div>
+        </div>
+        {aiChart && (
+          <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-light px-3 py-2 text-xs text-gray-300">
+            <span className="truncate">{aiChart.name}</span>
+            <button
+              type="button"
+              onClick={() => setAiChart(null)}
+              disabled={aiLoading}
+              className="shrink-0 text-gray-400 underline hover:text-white disabled:opacity-50"
+            >
+              Remove
+            </button>
+          </div>
+        )}
+        {aiChartError && <p className="mt-2 text-xs text-warning">{aiChartError}</p>}
+        <p className="mt-2 text-xs text-gray-500">
+          Optional. Your question and chart screenshot are sent to the AI provider for this review only.
+        </p>
         {aiError && <p className="mt-4 text-sm text-warning bg-warning/10 border border-warning/30 rounded-lg p-3">{aiError}</p>}
         {aiReview && (
           <div className="mt-5 pt-5 border-t border-border space-y-4">

@@ -124,4 +124,35 @@ describe('AI review route grounding', () => {
     expect(userPrompt).not.toContain('FAKE')
     expect(userPrompt).not.toContain('invented history')
   })
+
+  it('sends stored strategy, tags and risk context to the model', async () => {
+    state.serverTrades = journalTrades(12).map((row, index) => ({
+      ...row,
+      type: 'BUY',
+      entry_price: 100,
+      exit_price: index % 3 === 0 ? 95 : 110,
+      stop_loss: 95,
+      take_profit: 115,
+      lot_size: index % 3 === 0 ? 0.4 : 0.2,
+      strategy: 'Breakout',
+      tags: ['A+', 'London'],
+      timeframe: 'M15',
+    }))
+    const { POST } = await import('@/app/api/ai/review/route')
+    const res = await POST(
+      new Request('http://localhost/api/ai/review', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ totalTrades: 12 }),
+      })
+    )
+    expect(res.status).toBe(200)
+    const userPrompt = String(state.lastMessages[1]?.content ?? '')
+    expect(userPrompt).toContain('"byStrategy"')
+    expect(userPrompt).toContain('Breakout')
+    expect(userPrompt).toContain('"byTag"')
+    expect(userPrompt).toContain('A+')
+    expect(userPrompt).toContain('"rSample":12')
+    expect(userPrompt).toContain('"quickReentryAfterLoss"')
+  })
 })

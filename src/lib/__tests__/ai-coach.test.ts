@@ -72,4 +72,20 @@ describe('buildCoachInsights', () => {
     const trades = series(4, { pnl: 10 })
     expect(buildCoachInsights(trades, computeEdgeStats(trades))).toEqual([])
   })
+
+  it('flags position size after a loss and quick re-entry after a loss', () => {
+    const trades = [
+      trade({ pnl: -100, lot_size: 1, open_time: '2026-06-01T09:00:00Z', close_time: '2026-06-01T10:00:00Z' }),
+      trade({ pnl: 50, lot_size: 2, open_time: '2026-06-01T10:05:00Z', close_time: '2026-06-01T11:00:00Z' }),
+      trade({ pnl: -100, lot_size: 1, open_time: '2026-06-01T11:05:00Z', close_time: '2026-06-01T12:00:00Z' }),
+      trade({ pnl: 50, lot_size: 2, open_time: '2026-06-01T12:05:00Z', close_time: '2026-06-01T13:00:00Z' }),
+      trade({ pnl: -100, lot_size: 1, open_time: '2026-06-01T13:05:00Z', close_time: '2026-06-01T14:00:00Z' }),
+      trade({ pnl: 50, lot_size: 2, open_time: '2026-06-01T14:05:00Z', close_time: '2026-06-01T15:00:00Z' }),
+    ]
+    const insights = buildCoachInsights(trades, computeEdgeStats(trades))
+    expect(insights.some((insight) => insight.label === 'Lot size after a loss')).toBe(true)
+    expect(insights.some((insight) => insight.label === 'Quick re-entry after a loss')).toBe(true)
+    const quick = insights.find((insight) => insight.label === 'Quick re-entry after a loss')
+    expect(quick?.summary).toContain('3 of 3 trades')
+  })
 })

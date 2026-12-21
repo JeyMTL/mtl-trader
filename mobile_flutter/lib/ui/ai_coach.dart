@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../core/compile_attachments.dart';
 import '../core/format.dart';
 import '../models/ai_review.dart';
 import '../models/models.dart';
@@ -27,8 +29,14 @@ class AiCoachCard extends StatefulWidget {
 }
 
 class _AiCoachCardState extends State<AiCoachCard> {
+  final TextEditingController _question = TextEditingController();
+  final ImagePicker _picker = ImagePicker();
   bool _loading = false;
+  bool _pickingChart = false;
   String? _error;
+  String? _chartError;
+  String? _chartName;
+  String? _chartDataUrl;
   AiReviewResult? _review;
   int? _quota;
   int? _remaining;
@@ -38,6 +46,66 @@ class _AiCoachCardState extends State<AiCoachCard> {
   void initState() {
     super.initState();
     _loadQuota();
+  }
+
+  @override
+  void dispose() {
+    _question.dispose();
+    super.dispose();
+  }
+
+  String _mimeFor(XFile file) {
+    final reported =
+        (file.mimeType ?? '').split(';').first.trim().toLowerCase();
+    if (reported == 'image/jpg') return 'image/jpeg';
+    if (reported.startsWith('image/')) return reported;
+    final name = file.name.toLowerCase();
+    if (name.endsWith('.png')) return 'image/png';
+    if (name.endsWith('.webp')) return 'image/webp';
+    return 'image/jpeg';
+  }
+
+  Future<void> _pickChart() async {
+    if (_loading || _pickingChart) return;
+    setState(() {
+      _pickingChart = true;
+      _chartError = null;
+    });
+    try {
+      final file = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        imageQuality: 82,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) {
+        if (!mounted) return;
+        setState(() => _chartError = 'Could not read that image.');
+        return;
+      }
+      if (bytes.length > 3 * 1024 * 1024) {
+        if (!mounted) return;
+        setState(() => _chartError = 'Use an image up to 3 MB.');
+        return;
+      }
+      final mime = _mimeFor(file);
+      final dataUrl = chartDataUrl(mime, bytes);
+      if (dataUrl == null) {
+        if (!mounted) return;
+        setState(() => _chartError = 'Use a PNG, JPEG or WebP image.');
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _chartName = file.name;
+        _chartDataUrl = dataUrl;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _chartError = 'Could not read that image.');
+    } finally {
+      if (mounted) setState(() => _pickingChart = false);
+    }
   }
 
   Future<void> _loadQuota() async {
@@ -65,6 +133,8 @@ class _AiCoachCardState extends State<AiCoachCard> {
         totalTrades: widget.summary.totalTrades,
         totalPnl: widget.summary.totalPnl,
         winRate: widget.summary.winRate,
+        question: _question.text.trim(),
+        chartImage: _chartDataUrl,
       );
       if (!mounted) return;
       setState(() {
@@ -135,6 +205,84 @@ class _AiCoachCardState extends State<AiCoachCard> {
               ),
             ),
           ],
+          const SizedBox(height: 10),
+          TextField(
+            controller: _question,
+            enabled: !_loading,
+            maxLength: 500,
+            maxLines: 2,
+            minLines: 1,
+            textInputAction: TextInputAction.done,
+            style: TextStyle(color: AppColors.text, fontSize: 12.5),
+            decoration: InputDecoration(
+              labelText: 'Ask about your journal (optional)',
+              hintText: 'Why do I lose on Fridays?',
+              labelStyle: TextStyle(color: AppColors.faint, fontSize: 12),
+              hintStyle: TextStyle(color: AppColors.faint, fontSize: 12),
+              counterStyle:
+                  TextStyle(color: AppColors.faint, fontSize: kMinLabelSize),
+              filled: true,
+              fillColor: AppColors.surfaceAlt,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                borderSide: BorderSide(color: AppColors.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                borderSide: BorderSide(color: AppColors.border),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed:
+                      disabled || _pickingChart ? null : _pickChart,
+                  icon: const Icon(Icons.image_outlined, size: 15),
+                  label: Text(
+                    _chartName ?? 'Add chart screenshot (optional)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.muted,
+                    side: BorderSide(color: AppColors.border),
+                    textStyle: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ),
+              if (_chartDataUrl != null) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  onPressed: _loading
+                      ? null
+                      : () => setState(() {
+                            _chartDataUrl = null;
+                            _chartName = null;
+                            _chartError = null;
+                          }),
+                  icon: Icon(Icons.close, size: 17, color: AppColors.faint),
+                  tooltip: 'Remove chart',
+                ),
+              ],
+            ],
+          ),
+          if (_chartError != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _chartError!,
+              style: TextStyle(
+                  color: AppColors.danger, fontSize: 11, height: 1.4),
+            ),
+          ],
+          const SizedBox(height: 4),
+          Text(
+            'Optional. Your question and chart screenshot are sent to the AI provider for this review only.',
+            style: TextStyle(
+                color: AppColors.faint, fontSize: kMinLabelSize, height: 1.4),
+          ),
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
