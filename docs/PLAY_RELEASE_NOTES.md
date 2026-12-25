@@ -6,6 +6,64 @@ listing offers.
 
 The short line is for internal testing, where long notes are not needed.
 
+## 1.0.23 (26)
+
+This release makes the Android AI review wait for a busy model and retry a busy
+answer, so a custom question gets an answer instead of an error. Paste this block
+into the Play Console release notes box; the tags match the 7 store languages.
+
+```
+<en-US>
+AI review is more reliable, and your custom question gets an answer.
+
+- Ask your own question, like why do I lose on Fridays?, and add a chart screenshot
+- A busy AI model is retried instead of failing the review
+- The review now uses risk, strategy and tags to explain your patterns
+</en-US>
+<ar>
+مراجعة الذكاء الاصطناعي أصبحت أكثر موثوقية، وسؤالك الخاص يحصل على إجابة.
+
+- اطرح سؤالك الخاص، مثل لماذا أخسر يوم الجمعة؟، وأضف لقطة للرسم البياني
+- تتم إعادة المحاولة تلقائيًا عندما يكون نموذج الذكاء الاصطناعي مشغولًا بدل فشل المراجعة
+- تستخدم المراجعة الآن المخاطر والاستراتيجية والوسوم لتفسير أنماطك
+</ar>
+<cs>
+Recenze AI je spolehlivější a vaše vlastní otázka dostane odpověď.
+
+- Zeptejte se vlastní otázkou, např. proč prodělávám v pátek, a přidejte snímek grafu
+- Když je model AI zaneprázdněný, recenze to zkusí znovu místo selhání
+- Recenze nyní používá riziko, strategii a štítky k vysvětlení vašich vzorců
+</cs>
+<fr>
+La revue IA est plus fiable, et votre question personnelle obtient une réponse.
+
+- Posez votre propre question, par exemple pourquoi je perds le vendredi, et ajoutez une capture de graphique
+- Un modèle IA occupé est réessayé au lieu de faire échouer la revue
+- La revue utilise maintenant le risque, la stratégie et les tags pour expliquer vos schémas
+</fr>
+<ja>
+AI レビューがより安定し、あなたの質問に回答します。
+
+- 「金曜日に負けるのはなぜ？」など自分の質問を入力し、チャート画像も添付できます
+- AI モデルが混雑しているときは、失敗せずに自動で再試行します
+- レビューはリスク・戦略・タグを使ってあなたの傾向を説明します
+</ja>
+<ko>
+AI 리뷰가 더 안정적으로 동작하며, 직접 입력한 질문에 답을 얻을 수 있습니다.
+
+- 금요일에 왜 손실이 나는지처럼 직접 질문하고 차트 이미지를 첨부하세요
+- AI 모델이 바쁠 때 실패하는 대신 자동으로 다시 시도합니다
+- 리뷰가 리스크, 전략, 태그를 사용해 패턴을 설명합니다
+</ko>
+<zh-CN>
+AI 复盘更稳定，你提出的问题也会得到回答。
+
+- 输入你自己的问题，例如为什么我周五总是亏损，并可附上图表截图
+- AI 模型繁忙时会自动重试，而不是让复盘失败
+- 复盘现在会结合风险、策略和标签来解释你的交易模式
+</zh-CN>
+```
+
 ## 1.0.22 (25)
 
 This release adds a quick first-login setup that shapes the Desk, the first
