@@ -11,8 +11,14 @@ const state = vi.hoisted(() => ({
   configured: false,
   prices: {} as Record<string, string | null>,
   annualPrices: {} as Record<string, string | null>,
-  lastCheckout: null as { planId: string; priceId: string; interval?: string } | null,
+  lastCheckout: null as {
+    planId: string
+    priceId: string
+    interval?: string
+    referralDiscount?: boolean
+  } | null,
   account: null as Record<string, unknown> | null,
+  eligible: false,
 }))
 
 vi.mock('@/lib/server-auth', () => ({
@@ -28,8 +34,19 @@ vi.mock('@/lib/server-auth', () => ({
   }),
 }))
 
+// Eligibility is the referral-discount module's job and has its own tests; here
+// the route only has to pass its answer on and skip it for a yearly purchase.
+vi.mock('@/lib/referral-discount', async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>
+  return {
+    ...actual,
+    hasReferralFirstMonthDiscount: async () => state.eligible,
+  }
+})
+
 vi.mock('@/lib/paddle', () => ({
   paddleConfigured: () => state.configured,
+  paddleEnvironment: () => 'sandbox',
   priceIdFor: (planId: string, interval: 'month' | 'year' = 'month') =>
     (interval === 'year' ? state.annualPrices[planId] : state.prices[planId]) ?? null,
   sellablePlanIds: (planIds: string[], interval: 'month' | 'year' = 'month') =>
@@ -44,6 +61,7 @@ vi.mock('@/lib/paddle', () => ({
     planId: string
     priceId: string
     interval?: string
+    referralDiscount?: boolean
   }) => {
     state.lastCheckout = input
     return {
@@ -73,6 +91,7 @@ beforeEach(() => {
   state.annualPrices = { basic: 'pri_basic_year', pro: 'pri_pro_year' }
   state.lastCheckout = null
   state.account = null
+  state.eligible = false
 })
 
 describe('POST /api/checkout/card', () => {
@@ -160,6 +179,67 @@ describe('POST /api/checkout/card', () => {
     state.configured = true
     await call('POST', { planId: 'pro', interval: 'weekly' })
     expect(state.lastCheckout).toMatchObject({ priceId: 'pri_pro', interval: 'month' })
+  })
+
+  it('asks Paddle for the 20% referral discount on a referred friend first month', async () => {
+    // A fresh buyer id keeps the shared checkout rate-limit bucket untouched.
+    state.user = { id: 'u-ref1', email: 'ref1@example.com' }
+    state.configured = true
+    state.eligible = true
+    const { res } = await call('POST', { planId: 'pro', interval: 'month' })
+    expect(res.status).toBe(200)
+    expect(state.lastCheckout).toMatchObject({ planId: 'pro', referralDiscount: true })
+  })
+
+  it('never asks for the referral discount on a yearly checkout', async () => {
+    state.user = { id: 'u-ref2', email: 'ref2@example.com' }
+    state.configured = true
+    state.eligible = true
+    await call('POST', { planId: 'basic', interval: 'year' })
+    expect(state.lastCheckout).toMatchObject({ interval: 'year', referralDiscount: false })
+  })
+
+  it('leaves the discount off for an account that is not eligible', async () => {
+    state.user = { id: 'u-ref3', email: 'ref3@example.com' }
+    state.configured = true
+    await call('POST', { planId: 'pro' })
+    expect(state.lastCheckout).toMatchObject({ referralDiscount: false })
+  })
+})
+
+async function callPaddleCheckout(body: Record<string, unknown>) {
+  const { POST } = await import('@/app/api/paddle/checkout/route')
+  const res = await POST(
+    new Request('http://localhost/api/paddle/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  )
+  return { res, body: (await res.json()) as Record<string, unknown> }
+}
+
+describe('POST /api/paddle/checkout', () => {
+  it('creates a card checkout with the referral discount for an eligible monthly buyer', async () => {
+    state.user = { id: 'u-ref4', email: 'ref4@example.com' }
+    state.configured = true
+    state.eligible = true
+    const { res, body } = await callPaddleCheckout({ planId: 'basic', interval: 'month' })
+    expect(res.status).toBe(200)
+    expect(body.url).toBe('https://paddle/basic')
+    expect(state.lastCheckout).toMatchObject({
+      planId: 'basic',
+      priceId: 'pri_basic',
+      referralDiscount: true,
+    })
+  })
+
+  it('never attaches the referral discount to a yearly checkout', async () => {
+    state.user = { id: 'u-ref5', email: 'ref5@example.com' }
+    state.configured = true
+    state.eligible = true
+    await callPaddleCheckout({ planId: 'pro', interval: 'year' })
+    expect(state.lastCheckout).toMatchObject({ interval: 'year', referralDiscount: false })
   })
 })
 

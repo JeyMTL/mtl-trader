@@ -167,6 +167,70 @@ describe('checkout', () => {
     expect(body.custom_data).toEqual({ userId: 'u1', planId: 'basic', interval: 'year' })
   })
 
+  it('attaches the one-off 20% discount for a referred friend first month', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ data: { id: 'txn_3', checkout: { url: 'https://pay.paddle.io/z' } } }, 201)
+    )
+
+    await createCheckoutTransaction(
+      { planId: 'pro', priceId: 'pri_pro', userId: 'u1', interval: 'month', referralDiscount: true },
+      fetchImpl
+    )
+
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
+    const body = JSON.parse(String(init.body))
+    expect(body.discount).toEqual({
+      description: expect.stringContaining('20%'),
+      type: 'percentage',
+      amount: '20',
+      recur: false,
+    })
+    expect(body.custom_data).toEqual({
+      userId: 'u1',
+      planId: 'pro',
+      interval: 'month',
+      referralDiscount: true,
+    })
+  })
+
+  it('never attaches the referral discount to a yearly transaction', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ data: { id: 'txn_4', checkout: { url: 'https://pay.paddle.io/y' } } }, 201)
+    )
+
+    await createCheckoutTransaction(
+      {
+        planId: 'basic',
+        priceId: 'pri_basic_year',
+        userId: 'u1',
+        interval: 'year',
+        referralDiscount: true,
+      },
+      fetchImpl
+    )
+
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
+    const body = JSON.parse(String(init.body))
+    expect(body.discount).toBeUndefined()
+    expect(body.custom_data).toEqual({ userId: 'u1', planId: 'basic', interval: 'year' })
+  })
+
+  it('leaves the discount off when the account is not referred', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ data: { id: 'txn_5', checkout: { url: 'https://pay.paddle.io/p' } } }, 201)
+    )
+
+    await createCheckoutTransaction(
+      { planId: 'pro', priceId: 'pri_pro', userId: 'u1', referralDiscount: false },
+      fetchImpl
+    )
+
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
+    const body = JSON.parse(String(init.body))
+    expect(body.discount).toBeUndefined()
+    expect(body.custom_data).toEqual({ userId: 'u1', planId: 'pro', interval: 'month' })
+  })
+
   it('fails when Paddle returns no checkout url instead of redirecting nowhere', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ data: { id: 'txn_1' } }, 201))
     await expect(
@@ -311,11 +375,11 @@ describe('event parsing', () => {
       id: 'txn_9',
       status: 'completed',
       subscription_id: 'sub_1',
-      custom_data: { userId: 'u1', planId: 'pro' },
+      custom_data: { userId: 'u1', planId: 'pro', referralDiscount: true },
       customer: { email: 'Trader@Example.com' },
       items: [{ price: { id: 'pri_pro' }, quantity: 1 }],
       details: {
-        totals: { grand_total: '5425', currency_code: 'USD' },
+        totals: { grand_total: '5425', currency_code: 'USD', discount: '580' },
       },
     })
 
@@ -329,6 +393,18 @@ describe('event parsing', () => {
       currency: 'USD',
       subscriptionId: 'sub_1',
       customerEmail: 'trader@example.com',
+      discountCents: 580,
+      referralDiscount: true,
+    })
+  })
+
+  it('reads the discount and referral marker, defaulting to none when absent', () => {
+    expect(
+      parseTransactionEvent({ id: 'txn_4', details: { totals: { discount: '0' } } })
+    ).toMatchObject({ discountCents: 0, referralDiscount: false })
+    expect(parseTransactionEvent({ id: 'txn_5' })).toMatchObject({
+      discountCents: null,
+      referralDiscount: false,
     })
   })
 

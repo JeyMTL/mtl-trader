@@ -17,6 +17,7 @@
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { REFERRAL_DISCOUNT_PERCENT } from '@/lib/referral-discount'
 import type { BillingInterval } from '@/types'
 
 export const PADDLE_LIVE_BASE = 'https://api.paddle.com'
@@ -185,9 +186,34 @@ export interface PaddleCheckout {
  * subscription, so a renewal carries the same `userId` and `planId`.
  */
 export async function createCheckoutTransaction(
-  params: { planId: string; priceId: string; userId: string; interval?: BillingInterval },
+  params: {
+    planId: string
+    priceId: string
+    userId: string
+    interval?: BillingInterval
+    /**
+     * A referred friend's first month: attach Paddle's one-off 20% discount to
+     * this transaction. Yearly purchases never carry it.
+     */
+    referralDiscount?: boolean
+  },
   fetchImpl: FetchLike = fetch
 ): Promise<PaddleCheckout> {
+  const interval = params.interval ?? 'month'
+  const applyReferralDiscount = params.referralDiscount === true && interval === 'month'
+
+  // `interval` travels with the payment so the webhook knows whether the
+  // customer bought 30 days or a year. It is copied onto the subscription, so
+  // a renewal carries it too. `referralDiscount` is the server's own marker that
+  // this checkout asked for the 20% first-month discount, so the webhook can
+  // recognise the discount on the completed transaction.
+  const customData: Record<string, unknown> = {
+    userId: params.userId,
+    planId: params.planId,
+    interval,
+  }
+  if (applyReferralDiscount) customData.referralDiscount = true
+
   const data = await paddleRequest<{
     id?: string
     checkout?: { url?: string } | null
@@ -197,14 +223,20 @@ export async function createCheckoutTransaction(
       method: 'POST',
       body: JSON.stringify({
         items: [{ price_id: params.priceId, quantity: 1 }],
-        // `interval` travels with the payment so the webhook knows whether the
-        // customer bought 30 days or a year. It is copied onto the subscription,
-        // so a renewal carries it too.
-        custom_data: {
-          userId: params.userId,
-          planId: params.planId,
-          interval: params.interval ?? 'month',
-        },
+        custom_data: customData,
+        // A non-catalog discount: Paddle applies it to this one checkout, so no
+        // discount has to be created in the Paddle dashboard. `recur: false`
+        // means only the first payment is reduced; renewals pay full price.
+        ...(applyReferralDiscount
+          ? {
+              discount: {
+                description: `Referred friend: ${REFERRAL_DISCOUNT_PERCENT}% off the first month`,
+                type: 'percentage',
+                amount: String(REFERRAL_DISCOUNT_PERCENT),
+                recur: false,
+              },
+            }
+          : {}),
       }),
     },
     fetchImpl
@@ -395,6 +427,13 @@ export interface PaddleTransactionEvent {
   customerEmail: string | null
   /** From `custom_data`; anything unrecognised is read as monthly. */
   interval: BillingInterval
+  /**
+   * The discount Paddle applied, in minor units (cents), from `details.totals`.
+   * `null` when the payload has no discount field; 0 when none was applied.
+   */
+  discountCents: number | null
+  /** The checkout asked for the 20% referral first-month discount. */
+  referralDiscount: boolean
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -423,6 +462,7 @@ export function parseTransactionEvent(data: unknown): PaddleTransactionEvent | n
   const customer = asRecord(record.customer)
 
   const total = Number(totals?.grand_total ?? totals?.total)
+  const discount = Number(totals?.discount)
   return {
     transactionId,
     status: (asString(record.status) || '').toLowerCase(),
@@ -434,6 +474,8 @@ export function parseTransactionEvent(data: unknown): PaddleTransactionEvent | n
     subscriptionId: asString(record.subscription_id),
     customerEmail: asString(customer?.email)?.toLowerCase() ?? null,
     interval: asString(custom?.interval) === 'year' ? 'year' : 'month',
+    discountCents: Number.isFinite(discount) ? discount : null,
+    referralDiscount: custom?.referralDiscount === true,
   }
 }
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getAdminClient } from '@/lib/server-auth'
 import { PLANS } from '@/lib/plans'
 import { applyPaidOrder, priceForPlan, revokePaidOrder } from '@/lib/payments'
+import { referralDiscountedAmount } from '@/lib/referral-discount'
 import {
   isValidPaddleSignature,
   paddleCurrency,
@@ -124,8 +125,8 @@ async function handleTransactionCompleted(data: unknown, eventId?: string) {
   // tax on top. A missing price means this deployment never configured that
   // combination, so the payment is acknowledged and left for a human instead of
   // being applied with a guessed period length.
-  const amount = priceForPlan(target.planId, priceMatch.interval)
-  if (!amount) {
+  const listAmount = priceForPlan(target.planId, priceMatch.interval)
+  if (!listAmount) {
     logEvent('error', 'paddle.webhook.missing_price', {
       transactionId: transaction.transactionId,
       planId: target.planId,
@@ -134,14 +135,55 @@ async function handleTransactionCompleted(data: unknown, eventId?: string) {
     return NextResponse.json({ received: true, ignored: 'missing_price' })
   }
 
-  const result = await applyPaidOrder({
+  // A referred friend's first month: the checkout attached Paddle's one-off 20%
+  // discount. Only the exact 20% discount on a monthly purchase is read as the
+  // referral discount; any other promotion keeps the list price, as before.
+  let amount = listAmount
+  let referralDiscounted = false
+  if (transaction.referralDiscount) {
+    const discounted = referralDiscountedAmount(
+      listAmount,
+      priceMatch.interval,
+      transaction.discountCents
+    )
+    if (discounted) {
+      amount = discounted
+      referralDiscounted = true
+    } else {
+      logEvent('warn', 'paddle.webhook.referral_discount_unexpected', {
+        transactionId: transaction.transactionId,
+        planId: target.planId,
+        interval: priceMatch.interval,
+        discountCents: transaction.discountCents,
+      })
+    }
+  }
+
+  const order = {
     userId: target.userId,
     planId: target.planId,
-    amount,
     interval: priceMatch.interval,
-    provider: 'paddle',
+    provider: 'paddle' as const,
     providerEventId: `paddle:transaction:${transaction.transactionId}`,
-  })
+  }
+  let result = await applyPaidOrder({ ...order, amount })
+
+  // Never leave a customer who paid without the month they bought. If the
+  // database has not had 20261225_referral_first_month_discount.sql applied yet,
+  // it refuses the reduced first-month amount; apply the catalogue price
+  // instead so access is granted, and log it for the operator. Once the
+  // migration is in place this branch never runs.
+  if (referralDiscounted && !result.applied && result.reason === 'amount_mismatch') {
+    logEvent('error', 'paddle.webhook.referral_amount_rejected', {
+      transactionId: transaction.transactionId,
+      planId: target.planId,
+      interval: priceMatch.interval,
+      reducedAmount: amount,
+      listAmount,
+    })
+    amount = listAmount
+    result = await applyPaidOrder({ ...order, amount })
+  }
 
   logEvent('info', 'paddle.webhook.transaction', {
     transactionId: transaction.transactionId,

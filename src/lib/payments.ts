@@ -1,4 +1,5 @@
 import { PLANS } from '@/lib/plans'
+import { referralFirstMonthPrice } from '@/lib/referral-discount'
 import { getAdminClient } from '@/lib/server-auth'
 import type { BillingInterval } from '@/types'
 
@@ -84,7 +85,15 @@ export async function applyPaidOrder(order: PaidOrder): Promise<ApplyResult> {
   const interval = order.interval ?? 'month'
   const expected = priceForPlan(order.planId, interval)
   if (!expected) return { applied: false, reason: 'invalid_plan' }
-  if (Number(order.amount) !== Number(expected)) return { applied: false, reason: 'amount_mismatch' }
+
+  // A referred friend's first monthly order carries the 20% referral discount.
+  // The database accepts the reduced amount only for a referred account with no
+  // applied payment yet; here the amount must be one of the two prices the
+  // catalogue can charge for this plan and cadence.
+  const allowed = interval === 'month' ? [expected, referralFirstMonthPrice(expected)] : [expected]
+  if (!allowed.some((price) => Math.abs(Number(order.amount) - Number(price)) < 0.005)) {
+    return { applied: false, reason: 'amount_mismatch' }
+  }
 
   // Annual periods are a separate function rather than a day count argument: the
   // existing five-argument `apply_paid_order` is called by every provider, and

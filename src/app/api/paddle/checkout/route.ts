@@ -11,6 +11,7 @@ import {
   priceIdFor,
   sellablePlanIds,
 } from '@/lib/paddle'
+import { hasReferralFirstMonthDiscount } from '@/lib/referral-discount'
 import { apiError, apiWarn, logEvent } from '@/lib/log'
 import { rateLimit } from '@/lib/rate-limit'
 import { readJsonBody } from '@/lib/request'
@@ -119,17 +120,25 @@ export async function POST(req: Request) {
       )
     }
 
+    // A referred friend's first monthly payment is 20% off. The discount is
+    // attached to the Paddle transaction so the customer is charged less; the
+    // webhook and `apply_paid_order` verify the same rule before granting.
+    const referralDiscount =
+      interval === 'month' ? await hasReferralFirstMonthDiscount(authUser.id) : false
+
     const checkout = await createCheckoutTransaction({
       planId,
       priceId,
       userId: authUser.id,
       interval,
+      referralDiscount,
     })
 
     logEvent('info', 'paddle.checkout.created', {
       userId: authUser.id,
       planId,
       interval,
+      referralDiscount,
       transactionId: checkout.transactionId,
     })
 

@@ -179,4 +179,54 @@ describe('applyPaidOrder cadence', () => {
     expect(result).toEqual({ applied: false, reason: 'amount_mismatch' })
     expect(db.calls).toHaveLength(0)
   })
+
+  it('accepts the 20% referral first-month amount for a monthly order', async () => {
+    const result = await applyPaidOrder({
+      userId: 'u1',
+      planId: 'pro',
+      amount: '23.20',
+      provider: 'paddle',
+      providerEventId: 'paddle:txn:4',
+    })
+
+    expect(result).toEqual({ applied: true, reason: 'applied' })
+    expect(db.calls[0].name).toBe('apply_paid_order')
+    expect(db.calls[0].args).toMatchObject({ p_plan_id: 'pro', p_amount: 23.2 })
+
+    await applyPaidOrder({
+      userId: 'u1',
+      planId: 'basic',
+      amount: '9.60',
+      provider: 'paddle',
+      providerEventId: 'paddle:txn:5',
+    })
+    expect(db.calls[1].args).toMatchObject({ p_plan_id: 'basic', p_amount: 9.6 })
+  })
+
+  it('refuses a reduced monthly amount for a yearly order', async () => {
+    const result = await applyPaidOrder({
+      userId: 'u1',
+      planId: 'pro',
+      amount: '23.20',
+      provider: 'paddle',
+      providerEventId: 'paddle:txn:6',
+      interval: 'year',
+    })
+
+    expect(result).toEqual({ applied: false, reason: 'amount_mismatch' })
+    expect(db.calls).toHaveLength(0)
+  })
+
+  it('refuses any other short payment without asking the database', async () => {
+    const result = await applyPaidOrder({
+      userId: 'u1',
+      planId: 'pro',
+      amount: '20.00',
+      provider: 'paddle',
+      providerEventId: 'paddle:txn:7',
+    })
+
+    expect(result).toEqual({ applied: false, reason: 'amount_mismatch' })
+    expect(db.calls).toHaveLength(0)
+  })
 })

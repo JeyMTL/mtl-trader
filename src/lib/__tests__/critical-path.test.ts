@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
   seenEvents: new Set<string>(),
   writes: [] as Row[],
   failSubscriptionWrite: false,
+  /** Emulates a database without the referral-discount migration applied. */
+  rejectReducedAmount: false,
 }))
 
 interface FakeBuilder {
@@ -85,6 +87,9 @@ function fakeClient() {
     },
     rpc: async (name: string, args: Row) => {
       if (name === 'apply_paid_order' || name === 'apply_annual_order') {
+        if (state.rejectReducedAmount && Number(args.p_amount) === 23.2) {
+          return { data: 'amount_mismatch', error: null }
+        }
         state.applied.push({ name, ...args })
         const key = `${args.p_provider}:${args.p_provider_event_id}`
         if (state.seenEvents.has(key)) return { data: 'duplicate', error: null }
@@ -137,10 +142,10 @@ interface PaddleTransaction {
     id: string
     status: string
     subscription_id: string
-    custom_data: { userId: string; planId: string; interval: string }
+    custom_data: { userId: string; planId: string; interval: string; referralDiscount?: boolean }
     customer: { email: string }
     items: { price: { id: string } }[]
-    details: { totals: { grand_total: number; currency_code: string } }
+    details: { totals: { grand_total: number; currency_code: string; discount?: string } }
   }
 }
 
@@ -189,6 +194,7 @@ beforeEach(() => {
   state.seenEvents = new Set()
   state.writes = []
   state.failSubscriptionWrite = false
+  state.rejectReducedAmount = false
 
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co'
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service'
@@ -251,6 +257,71 @@ describe('critical path', () => {
 
     // The whole transaction total includes tax and must never be what is applied.
     expect(Number(state.applied[0].p_amount)).not.toBe(313.2)
+  })
+
+  it('applies 20% off a referred friend first monthly payment', async () => {
+    await signup()
+
+    const referred = paddleEvent('pro', 'month', 'evt-referral')
+    referred.data.custom_data.referralDiscount = true
+    referred.data.details.totals.discount = '580'
+
+    const res = await pay(referred)
+    expect(res.status).toBe(200)
+    expect(state.applied).toHaveLength(1)
+    expect(state.applied[0]).toMatchObject({
+      name: 'apply_paid_order',
+      p_user_id: 'u1',
+      p_provider: 'paddle',
+      p_plan_id: 'pro',
+    })
+    // $29 list price minus 20% = $23.20, not the tax-inclusive total.
+    expect(Number(state.applied[0].p_amount)).toBe(23.2)
+  })
+
+  it('keeps the list price when Paddle did not apply exactly the 20% discount', async () => {
+    await signup()
+
+    const otherDiscount = paddleEvent('pro', 'month', 'evt-other-discount')
+    otherDiscount.data.custom_data.referralDiscount = true
+    otherDiscount.data.details.totals.discount = '500'
+
+    expect((await pay(otherDiscount)).status).toBe(200)
+    expect(Number(state.applied[0].p_amount)).toBe(29)
+
+    const noDiscount = paddleEvent('basic', 'month', 'evt-no-discount')
+    noDiscount.data.custom_data.referralDiscount = true
+    noDiscount.data.details.totals.discount = '0'
+
+    expect((await pay(noDiscount)).status).toBe(200)
+    expect(Number(state.applied[1].p_amount)).toBe(12)
+  })
+
+  it('does not discount a yearly purchase even when the marker is present', async () => {
+    await signup()
+
+    const yearly = paddleEvent('basic', 'year', 'evt-referral-year')
+    yearly.data.custom_data.referralDiscount = true
+    yearly.data.details.totals.discount = '2400'
+
+    expect((await pay(yearly)).status).toBe(200)
+    expect(state.applied[0].name).toBe('apply_annual_order')
+    expect(Number(state.applied[0].p_amount)).toBe(120)
+  })
+
+  it('still grants the month at the catalogue price before the database accepts the referral amount', async () => {
+    await signup()
+    state.rejectReducedAmount = true
+
+    const referred = paddleEvent('pro', 'month', 'evt-referral-legacy')
+    referred.data.custom_data.referralDiscount = true
+    referred.data.details.totals.discount = '580'
+
+    const res = await pay(referred)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ received: true, applied: true, reason: 'applied' })
+    expect(state.applied).toHaveLength(1)
+    expect(Number(state.applied[0].p_amount)).toBe(29)
   })
 
   it('applies the plan whose price was charged, not the plan in stale checkout data', async () => {
