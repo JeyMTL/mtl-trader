@@ -177,6 +177,17 @@ the socket, which the customer experiences as a review that never finishes. The
 ceiling sits just inside the routes' 60s `maxDuration`, so the failure is our
 own error message rather than a killed function.
 
+A busy answer is retried inside that ceiling. Gemini's free tier answers HTTP
+503 "This model is currently experiencing high demand" for a share of requests:
+measured on 2026-12-25, 2 of 3 real reviews failed that way and the same
+request succeeded seconds later. One attempt made that transient refusal the
+customer's whole answer ("Could not generate a review"). A provider request now
+shares one `AI_TIMEOUT_MS` deadline across up to 3 attempts while a 5xx busy
+answer keeps time left (`AI_RETRY_DELAY_MS` scales the 0.6s pause for tests); a
+4xx refusal is still final. On Android the review call waits 90s
+(`journal_api.dart`), past the server's own budget — the transport's 25s default
+used to report "the server took too long" while the review was still running.
+
 Check a key before deploying it:
 
 ```

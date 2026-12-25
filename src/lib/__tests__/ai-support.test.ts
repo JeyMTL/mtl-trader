@@ -248,6 +248,97 @@ describe('provider timeouts', () => {
   })
 })
 
+describe('provider busy answers', () => {
+  const config = {
+    provider: 'openai-compatible' as const,
+    apiKey: 'key',
+    baseUrl: 'https://api.example.com/v1',
+    model: 'm',
+    visionModel: 'm',
+  }
+  const ok = () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 })
+  const busy = () => new Response(JSON.stringify({ error: { message: 'high demand' } }), { status: 503 })
+
+  afterEach(() => {
+    delete process.env.AI_TIMEOUT_MS
+    delete process.env.AI_RETRY_DELAY_MS
+  })
+
+  it('retries a 503 busy answer and returns the next good one', async () => {
+    process.env.AI_RETRY_DELAY_MS = '0'
+    let calls = 0
+    const fakeFetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => {
+      calls += 1
+      return calls === 1 ? busy() : ok()
+    })
+
+    const out = await createProvider(config, fakeFetch).complete([{ role: 'user', content: 'hi' }])
+    expect(out).toBe('ok')
+    expect(calls).toBe(2)
+  })
+
+  it('stops after three busy answers and keeps the provider message', async () => {
+    process.env.AI_RETRY_DELAY_MS = '0'
+    let calls = 0
+    const fakeFetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => {
+      calls += 1
+      return busy()
+    })
+
+    await expect(
+      createProvider(config, fakeFetch).complete([{ role: 'user', content: 'hi' }])
+    ).rejects.toThrow('high demand')
+    expect(calls).toBe(3)
+  })
+
+  it('does not retry a refusal such as a 429', async () => {
+    process.env.AI_RETRY_DELAY_MS = '0'
+    let calls = 0
+    const fakeFetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => {
+      calls += 1
+      return new Response(JSON.stringify({ error: { message: 'quota exceeded' } }), { status: 429 })
+    })
+
+    await expect(
+      createProvider(config, fakeFetch).complete([{ role: 'user', content: 'hi' }])
+    ).rejects.toThrow('quota exceeded')
+    expect(calls).toBe(1)
+  })
+
+  it('does not retry when the budget cannot fit another attempt', async () => {
+    process.env.AI_TIMEOUT_MS = '30'
+    process.env.AI_RETRY_DELAY_MS = '0'
+    let calls = 0
+    const fakeFetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => {
+      calls += 1
+      return busy()
+    })
+
+    await expect(
+      createProvider(config, fakeFetch).complete([{ role: 'user', content: 'hi' }])
+    ).rejects.toThrow('high demand')
+    expect(calls).toBe(1)
+  })
+
+  it('retries a busy streaming request before it starts yielding', async () => {
+    process.env.AI_RETRY_DELAY_MS = '0'
+    let calls = 0
+    const fakeFetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => {
+      calls += 1
+      if (calls === 1) return busy()
+      const body = `data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}\n\ndata: [DONE]\n\n`
+      return new Response(body, { status: 200 })
+    })
+
+    let text = ''
+    for await (const delta of createProvider(config, fakeFetch).stream([{ role: 'user', content: 'hi' }])) {
+      text += delta
+    }
+    expect(text).toBe('ok')
+    expect(calls).toBe(2)
+  })
+})
+
 describe('parseDataUrl', () => {
   it('parses a base64 data URL', () => {
     expect(parseDataUrl('data:image/png;base64,QUJD')).toEqual({ mediaType: 'image/png', data: 'QUJD' })

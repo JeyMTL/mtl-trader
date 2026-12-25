@@ -211,31 +211,71 @@ function providerTimeoutMs(): number {
 }
 
 /**
- * A request signal that always gives up eventually.
+ * Statuses that mean the provider is busy, not that the request is wrong.
  *
- * Without one, a saturated model on an OpenAI-compatible gateway neither
+ * Gemini's free tier answers HTTP 503 "This model is currently experiencing
+ * high demand" for a share of requests. Measured on 2026-12-25: 2 of 3 real
+ * reviews failed that way and the same request succeeded seconds later. One
+ * attempt made that transient refusal the customer's whole answer.
+ */
+const BUSY_STATUSES = new Set([500, 502, 503, 504])
+/** Attempts per provider request, including the first. */
+const MAX_ATTEMPTS = 3
+/** Pause before attempt 2 and 3 (0.6s, then 1.2s). Overridable so tests need not wait. */
+function retryDelayMs(attempt: number): number {
+  const configured = Number(process.env.AI_RETRY_DELAY_MS)
+  const base = Number.isFinite(configured) && configured >= 0 ? configured : 600
+  return base * attempt
+}
+/** Never start a retry with less time left than this inside the provider budget. */
+const RETRY_MIN_REMAINING_MS = 2_000
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Send one provider request, giving it a deadline and a retry for a busy answer.
+ *
+ * Without a deadline, a saturated model on an OpenAI-compatible gateway neither
  * answers nor errors — it holds the socket. Observed for real: Gemini's
  * compatibility layer hung for over 45s on `gemini-3.8-flash` while the native
  * endpoint answered 503 "model is currently experiencing high demand" for the
  * same request. The customer saw a review that spun; a timeout at least turns
  * that into a failure they can retry.
+ *
+ * The deadline covers every attempt together, so retries cannot push the call
+ * past the route's function budget. A 5xx answer is retried while time remains;
+ * anything else (a 4xx refusal, a good response, a timeout) is final.
  */
-function requestSignal(signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(providerTimeoutMs())
-  return signal ? AbortSignal.any([signal, timeout]) : timeout
-}
-
-/** Turn a hung request into a sentence worth logging. */
-async function runRequest(run: () => Promise<Response>): Promise<Response> {
-  try {
-    return await run()
-  } catch (error) {
-    if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
-      throw new Error(
-        `AI provider did not answer within ${Math.round(providerTimeoutMs() / 1000)}s. The model may be overloaded; try again.`
-      )
+async function sendRequest(
+  fetchImpl: FetchLike,
+  url: string,
+  init: (signal: AbortSignal) => RequestInit,
+  outerSignal?: AbortSignal
+): Promise<Response> {
+  const budget = providerTimeoutMs()
+  const deadline = Date.now() + budget
+  for (let attempt = 1; ; attempt++) {
+    const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now()))
+    const signal = outerSignal ? AbortSignal.any([outerSignal, timeout]) : timeout
+    let response: Response
+    try {
+      response = await fetchImpl(url, init(signal))
+    } catch (error) {
+      if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+        throw new Error(
+          `AI provider did not answer within ${Math.round(budget / 1000)}s. The model may be overloaded; try again.`
+        )
+      }
+      throw error
     }
-    throw error
+    if (response.ok || !BUSY_STATUSES.has(response.status) || attempt >= MAX_ATTEMPTS) {
+      return response
+    }
+    const delay = retryDelayMs(attempt)
+    if (deadline - Date.now() - delay < RETRY_MIN_REMAINING_MS) return response
+    // Free the refused connection before asking again.
+    void response.body?.cancel()
+    await wait(delay)
   }
 }
 
@@ -264,13 +304,16 @@ function createCompatibleProvider(config: ProviderConfig, fetchImpl: FetchLike):
     model: config.model,
     visionModel: config.visionModel,
     async complete(messages, options = {}) {
-      const response = await runRequest(() =>
-        fetchImpl(`${config.baseUrl}/chat/completions`, {
+      const response = await sendRequest(
+        fetchImpl,
+        `${config.baseUrl}/chat/completions`,
+        (signal) => ({
           method: 'POST',
           headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-          signal: requestSignal(options.signal),
+          signal,
           body: JSON.stringify(requestBody(messages, options, false)),
-        })
+        }),
+        options.signal
       )
       if (!response.ok) throw new Error(`AI provider error: ${await readError(response)}`)
       const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> }
@@ -279,12 +322,17 @@ function createCompatibleProvider(config: ProviderConfig, fetchImpl: FetchLike):
       return content
     },
     async *stream(messages, options = {}) {
-      const response = await fetchImpl(`${config.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-        signal: requestSignal(options.signal),
-        body: JSON.stringify(requestBody(messages, options, true)),
-      })
+      const response = await sendRequest(
+        fetchImpl,
+        `${config.baseUrl}/chat/completions`,
+        (signal) => ({
+          method: 'POST',
+          headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
+          signal,
+          body: JSON.stringify(requestBody(messages, options, true)),
+        }),
+        options.signal
+      )
       if (!response.ok) throw new Error(`AI provider error: ${await readError(response)}`)
       for await (const data of sseData(response)) {
         if (!data || data === '[DONE]') continue
@@ -307,15 +355,17 @@ function createAnthropicProvider(config: ProviderConfig, fetchImpl: FetchLike): 
     visionModel: config.visionModel,
     async complete(messages, options = {}) {
       const { system, messages: converted } = anthropicMessages(messages)
-      const response = await runRequest(() =>
-        fetchImpl(`${config.baseUrl}/messages`, {
+      const response = await sendRequest(
+        fetchImpl,
+        `${config.baseUrl}/messages`,
+        (signal) => ({
           method: 'POST',
           headers: {
             'x-api-key': config.apiKey,
             'anthropic-version': '2023-06-01',
             'Content-Type': 'application/json',
           },
-            signal: requestSignal(options.signal),
+          signal,
           body: JSON.stringify({
             model: options.model || config.model,
             max_tokens: options.maxTokens ?? 900,
@@ -323,7 +373,8 @@ function createAnthropicProvider(config: ProviderConfig, fetchImpl: FetchLike): 
             system,
             messages: converted,
           }),
-        })
+        }),
+        options.signal
       )
       if (!response.ok) throw new Error(`AI provider error: ${await readError(response)}`)
       const data = (await response.json()) as { content?: Array<{ type: string; text?: string }> }
@@ -336,23 +387,28 @@ function createAnthropicProvider(config: ProviderConfig, fetchImpl: FetchLike): 
     },
     async *stream(messages, options = {}) {
       const { system, messages: converted } = anthropicMessages(messages)
-      const response = await fetchImpl(`${config.baseUrl}/messages`, {
-        method: 'POST',
-        headers: {
-          'x-api-key': config.apiKey,
-          'anthropic-version': '2023-06-01',
-          'Content-Type': 'application/json',
-        },
-        signal: requestSignal(options.signal),
-        body: JSON.stringify({
-          model: options.model || config.model,
-          max_tokens: options.maxTokens ?? 900,
-          temperature: options.temperature ?? 0.3,
-          system,
-          messages: converted,
-          stream: true,
+      const response = await sendRequest(
+        fetchImpl,
+        `${config.baseUrl}/messages`,
+        (signal) => ({
+          method: 'POST',
+          headers: {
+            'x-api-key': config.apiKey,
+            'anthropic-version': '2023-06-01',
+            'Content-Type': 'application/json',
+          },
+          signal,
+          body: JSON.stringify({
+            model: options.model || config.model,
+            max_tokens: options.maxTokens ?? 900,
+            temperature: options.temperature ?? 0.3,
+            system,
+            messages: converted,
+            stream: true,
+          }),
         }),
-      })
+        options.signal
+      )
       if (!response.ok) throw new Error(`AI provider error: ${await readError(response)}`)
       for await (const data of sseData(response)) {
         if (!data) continue

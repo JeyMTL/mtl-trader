@@ -277,16 +277,29 @@ class JournalApi {
     String? question,
     String? chartImage,
   }) async {
-    final result = await _api('POST', '/api/ai/review', <String, dynamic>{
-      'totalTrades': totalTrades,
-      'totalPnl': totalPnl,
-      'winRate': winRate,
-      if (question != null && question.trim().isNotEmpty)
-        'question': question.trim(),
-      if (chartImage != null && chartImage.isNotEmpty)
-        'chartImage': chartImage,
-    });
-    return AiReviewResult.fromBody(result.body);
+    // The server gives the model up to 60s (AI_TIMEOUT_MS is 45s inside that),
+    // and the transport's 25s default cut the request off while the review was
+    // still running: the phone said "the server took too long" and a second
+    // tap looked like a different failure. Wait out the server's own budget.
+    try {
+      final response = await _transport.send(
+        'POST',
+        '/api/ai/review',
+        timeout: const Duration(seconds: 90),
+        body: <String, dynamic>{
+          'totalTrades': totalTrades,
+          'totalPnl': totalPnl,
+          'winRate': winRate,
+          if (question != null && question.trim().isNotEmpty)
+            'question': question.trim(),
+          if (chartImage != null && chartImage.isNotEmpty)
+            'chartImage': chartImage,
+        },
+      );
+      return AiReviewResult.fromBody(response.body);
+    } on ApiTransportException catch (error) {
+      throw Exception(error.message);
+    }
   }
 
   Future<List<JournalEntry>> journalFeed({int limit = 6}) async {
