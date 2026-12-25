@@ -5,6 +5,10 @@ type Row = Record<string, unknown>
 const state = vi.hoisted(() => ({
   users: [] as Row[],
   usersError: null as { message: string } | null,
+  trades: [] as Row[],
+  reviews: [] as Row[],
+  tradesError: null as { message: string } | null,
+  aiAllowed: false,
   configured: true,
   result: { ok: true } as { ok: true } | { ok: false; error: string },
   sent: [] as { to: string; subject: string; text: string }[],
@@ -59,6 +63,20 @@ function chain(table: string) {
           error: state.usersError,
         }
       }
+      if (table === 'trades') {
+        return {
+          data: state.tradesError
+            ? null
+            : state.trades.filter((row) => filters.every((filter) => matches(row, filter))),
+          error: state.tradesError,
+        }
+      }
+      if (table === 'ai_reviews') {
+        return {
+          data: state.reviews.filter((row) => filters.every((filter) => matches(row, filter))),
+          error: null,
+        }
+      }
       return { data: [], error: null }
     },
     maybeSingle: async () => {
@@ -105,6 +123,10 @@ vi.mock('@/lib/push-events', () => ({
 
 vi.mock('@/lib/log', () => ({ logEvent: () => {} }))
 
+vi.mock('@/lib/plan-guard', () => ({
+  checkFeature: async () => ({ allowed: state.aiAllowed }),
+}))
+
 import {
   sendOnboardingGuides,
   sendWelcomeEmail,
@@ -144,6 +166,10 @@ async function runGuides(now: Date) {
 beforeEach(() => {
   state.users = []
   state.usersError = null
+  state.trades = []
+  state.reviews = []
+  state.tradesError = null
+  state.aiAllowed = false
   state.configured = true
   state.result = { ok: true }
   state.sent = []
@@ -402,6 +428,62 @@ describe('sendOnboardingGuides', () => {
     const retry = await runGuides(new Date('2026-12-19T10:00:00Z'))
     expect(retry.guides).toBe(1)
     expect(state.sent[0].subject).toBe('Day 1 of 7: turn one trade into a lesson')
+  })
+
+  it('turns lesson 2 into the account numbers email when trades exist', async () => {
+    state.users = [user({ created_at: '2026-12-17T10:00:00Z' })]
+    welcomed('u1', '2026-12-17T10:00:00Z')
+    state.trades = [
+      { user_id: 'u1', pnl: 60, close_time: '2026-12-18T12:00:00Z' },
+      { user_id: 'u1', pnl: -15, close_time: '2026-12-19T08:00:00Z' },
+    ]
+    state.aiAllowed = true
+
+    const result = await runGuides(NOW)
+
+    expect(result.guides).toBe(1)
+    expect(state.sent).toHaveLength(1)
+    expect(state.sent[0].subject).toBe('Day 2 of 7: your first AI review is ready')
+    expect(state.sent[0].text).toContain('Net P&L: +$45.00 across 2 closed trades')
+    expect(state.sent[0].text).toContain('Win rate: 50% (1W / 1L)')
+    expect(state.sent[0].text).toContain('Trading days on record: 2')
+    expect(state.sent[0].text).toContain('https://mtlledger.com/dashboard/analytics')
+    expect(state.claims.has('u1:onboarding:guide-2026-12-19')).toBe(true)
+
+    // The shared guide claim keeps it once-only when the cron runs again.
+    const again = await runGuides(new Date('2026-12-19T11:00:00Z'))
+    expect(again.guides).toBe(0)
+    expect(state.sent).toEqual([])
+  })
+
+  it('keeps the ordinary lesson 2 for a zero-trade account and skips the AI prompt when it is locked', async () => {
+    state.users = [user({ created_at: '2026-12-17T10:00:00Z' })]
+    welcomed('u1', '2026-12-17T10:00:00Z')
+
+    const noTrades = await runGuides(NOW)
+    expect(noTrades.guides).toBe(1)
+    expect(state.sent[0].subject).toBe('Day 2 of 7: see your trading at a glance')
+
+    // With trades but no AI access the numbers still go out, without the AI call to action.
+    state.claims.delete('u1:onboarding:guide-2026-12-19')
+    state.trades = [{ user_id: 'u1', pnl: 10, close_time: '2026-12-18T12:00:00Z' }]
+    const locked = await runGuides(NOW)
+    expect(locked.guides).toBe(1)
+    expect(state.sent[0].subject).toBe('Day 2 of 7: your trading at a glance')
+    expect(state.sent[0].text).toContain('Net P&L: +$10.00 across 1 closed trade')
+    expect(state.sent[0].text).not.toContain('https://mtlledger.com/dashboard/analytics')
+    expect(state.sent[0].text).toContain('https://mtlledger.com/dashboard/calendar')
+  })
+
+  it('falls back to the ordinary lesson 2 when trades cannot be read', async () => {
+    state.users = [user({ created_at: '2026-12-17T10:00:00Z' })]
+    welcomed('u1', '2026-12-17T10:00:00Z')
+    state.tradesError = { message: 'database unavailable' }
+
+    const result = await runGuides(NOW)
+
+    expect(result.guides).toBe(1)
+    expect(state.sent[0].subject).toBe('Day 2 of 7: see your trading at a glance')
   })
 
   it('skips when email is not configured', async () => {

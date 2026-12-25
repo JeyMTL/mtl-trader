@@ -1017,5 +1017,13 @@
   "setupNotSet": "No answers saved yet.",
   "setupLossRecoveryTitle": "Protect your day",
   "setupLossRecoveryBody": "A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.",
-  "setupLossRecoveryAction": "Open Rules"
+  "setupLossRecoveryAction": "Open Rules",
+  "deskRoutineTitle": "Dnešná rutina",
+  "deskRoutineNext": "Ďalší krok",
+  "deskRoutineBefore": "Pred seansou",
+  "deskRoutineBeforeBody": "Skontrolujte svoje pravidlá a denný limit pred prvým obchodom.",
+  "deskRoutineLog": "Zaznamenať obchody",
+  "deskRoutineLogBody": "Pridajte alebo importujte realizácie, kým je seansa v čerstvej pamäti.",
+  "deskRoutineReview": "Po seanse",
+  "deskRoutineReviewBody": "Skontrolujte dnešný výsledok a to, čo ste sa naučili."
 }

@@ -2,6 +2,7 @@ import { emailConfigured, sendEmail, type EmailMessage } from './email'
 import { logEvent } from './log'
 import { getAdminClient } from './server-auth'
 import { claimPushEvent, releasePushEvent } from './push-events'
+import { checkFeature } from './plan-guard'
 import { zonedDayBounds } from './timezone'
 import { publicAppUrl } from './public-url'
 import {
@@ -27,7 +28,8 @@ import {
  *    welcome. Each day teaches one part of the journal in plain steps, with a
  *    worked example where it helps and one concrete thing to try — a trader
  *    who never adds a trade never comes back. The daily notify cron sends
- *    lesson N on UTC day N after the welcome.
+ *    lesson N on UTC day N after the welcome. Day 2 carries the account's own
+ *    numbers when it already has trades, and points to the first AI review.
  *
  * Quiet like the daily recap: the same `push_events` table makes every send
  * once-only (`kind = 'onboarding'`, keys `welcome` and `guide-YYYY-MM-DD`), a
@@ -608,6 +610,175 @@ export function buildGuideEmail(
   return { subject: guide.subject, ...rendered }
 }
 
+/** What the day-2 data email reports about the account's own trades. */
+export interface DayTwoTradeStats {
+  trades: number
+  wins: number
+  losses: number
+  netPnl: number
+  tradingDays: number
+  aiReviews: number
+}
+
+export interface DayTwoEmailInput extends OnboardingEmailInput {
+  stats: DayTwoTradeStats
+  /** True when the plan or trial allows an AI review right now. */
+  canUseAiReview: boolean
+}
+
+function money(value: number): string {
+  const rounded = Math.round(value * 100) / 100
+  const sign = rounded > 0 ? '+' : rounded < 0 ? '-' : ''
+  const amount = Math.abs(rounded).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+  return `${sign}$${amount}`
+}
+
+/**
+ * Day 2 of the guide, written from the reader's own trades.
+ *
+ * Returns null when the account has no trades yet, so the caller sends the
+ * ordinary lesson 2 instead. The first AI review is the call to action only
+ * when the account can actually run one and has not yet; everyone else gets
+ * their dashboard or calendar, so the email never advertises a locked tool.
+ */
+export function buildDayTwoEmail(input: DayTwoEmailInput): Omit<EmailMessage, 'to'> | null {
+  const { stats } = input
+  if (!Number.isFinite(stats.trades) || stats.trades < 1) return null
+  const firstName = firstNameOf(input.fullName)
+  const settingsUrl = absolute(input.appUrl, '/dashboard/settings')
+  const decided = stats.wins + stats.losses
+  const winRate = decided > 0 ? Math.round((stats.wins / decided) * 100) : null
+  const firstReview = input.canUseAiReview && stats.aiReviews === 0
+  const tradeWord = stats.trades === 1 ? 'trade' : 'trades'
+  const subject = firstReview
+    ? `Day 2 of ${GUIDE_DAYS}: your first AI review is ready`
+    : `Day 2 of ${GUIDE_DAYS}: your trading at a glance`
+
+  const numbers: string[] = [
+    `Net P&L: ${money(stats.netPnl)} across ${stats.trades} closed ${tradeWord}`,
+    winRate === null
+      ? 'Win rate: no decided trades yet'
+      : `Win rate: ${winRate}% (${stats.wins}W / ${stats.losses}L)`,
+    `Trading days on record: ${stats.tradingDays}`,
+  ]
+
+  let nextHeading: string
+  let nextParagraphs: string[]
+  let cta: string
+  let ctaPath: string
+  let secondary: { label: string; path: string }
+  let task: string
+  if (firstReview) {
+    nextHeading = 'Your first AI review is ready'
+    nextParagraphs = [
+      'The AI review reads these trades and points to one pattern worth fixing before your next session. It works from what you logged, so every note, setup label and screenshot you add makes the next review sharper.',
+      'Run it once from Analytics. Then log today\u2019s fills while the session is still fresh \u2014 the review gets better with every trade it can see.',
+    ]
+    cta = 'Run your first AI review'
+    ctaPath = '/dashboard/analytics'
+    secondary = { label: 'Open your dashboard', path: '/dashboard' }
+    task = 'Open Analytics and run your first AI review on these trades.'
+  } else if (input.canUseAiReview && stats.aiReviews > 0) {
+    nextHeading = 'What to do with it today'
+    nextParagraphs = [
+      'You have already run an AI review on your journal. Open Analytics to see what it said, then check the calendar to review today\u2019s result.',
+      'Log today\u2019s fills while the session is still fresh.',
+    ]
+    cta = 'Open your dashboard'
+    ctaPath = '/dashboard'
+    secondary = { label: 'Open your calendar', path: '/dashboard/calendar' }
+    task = 'Open your calendar and review your best day so far.'
+  } else {
+    nextHeading = 'What to do with it today'
+    nextParagraphs = [
+      'Your dashboard, calendar and journal are open on your current plan. AI review is part of Pro.',
+      'Log today\u2019s fills while the session is still fresh.',
+    ]
+    cta = 'Open your dashboard'
+    ctaPath = '/dashboard'
+    secondary = { label: 'Open your calendar', path: '/dashboard/calendar' }
+    task = 'Open your calendar and review your best day so far.'
+  }
+
+  const rendered = renderEmail({
+    appUrl: input.appUrl,
+    eyebrow: `Day 2 of ${GUIDE_DAYS}`,
+    title: firstReview ? 'Your first AI review is ready' : 'Your trades, at a glance',
+    greeting: firstName ? `Hi ${firstName}.` : 'Hi.',
+    intro: `Two days in, your journal already holds ${stats.trades} closed ${tradeWord}. These numbers come from your own trades \u2014 not a sample \u2014 and they grow sharper with every fill you log.`,
+    sections: [
+      { heading: 'Your numbers so far', bullets: numbers },
+      { heading: nextHeading, paragraphs: nextParagraphs },
+    ],
+    task,
+    cta,
+    ctaUrl: absolute(input.appUrl, ctaPath),
+    secondary: { label: secondary.label, url: absolute(input.appUrl, secondary.path) },
+    footer: `You are getting Day 2 of the ${GUIDE_DAYS}-day guide because you created an MTL Ledger account.`,
+    settingsUrl,
+  })
+  return { subject, ...rendered }
+}
+
+/**
+ * Loads what the day-2 email needs: the account's trades, its AI review count,
+ * and whether an AI review is open to it now. Returns null when the account
+ * has no trades or the trades cannot be read, so lesson 2 falls back to the
+ * generic guide and no account is skipped.
+ */
+async function loadDayTwoEmailInput(
+  userId: string,
+  now: Date
+): Promise<Omit<DayTwoEmailInput, 'fullName' | 'appUrl'> | null> {
+  const admin = getAdminClient()
+  try {
+    const [tradesResult, reviewsResult, gate] = await Promise.all([
+      admin
+        .from('trades')
+        .select('pnl, close_time, open_time, created_at')
+        .eq('user_id', userId)
+        .limit(2000),
+      admin.from('ai_reviews').select('id').eq('user_id', userId).limit(1),
+      checkFeature(userId, 'ai_review', now).catch(() => null),
+    ])
+    if (tradesResult.error || !Array.isArray(tradesResult.data)) return null
+    const rows = tradesResult.data as Array<Record<string, unknown>>
+    if (rows.length === 0) return null
+    let wins = 0
+    let losses = 0
+    let netPnl = 0
+    const days = new Set<string>()
+    for (const row of rows) {
+      const pnl = Number(row.pnl)
+      if (Number.isFinite(pnl)) {
+        netPnl += pnl
+        if (pnl > 0) wins += 1
+        else if (pnl < 0) losses += 1
+      }
+      const stamp = row.close_time ?? row.open_time ?? row.created_at
+      if (typeof stamp === 'string' && stamp.length >= 10) days.add(stamp.slice(0, 10))
+    }
+    const reviews = Array.isArray(reviewsResult.data) ? reviewsResult.data.length : 0
+    return {
+      stats: {
+        trades: rows.length,
+        wins,
+        losses,
+        netPnl: Math.round(netPnl * 100) / 100,
+        tradingDays: days.size,
+        aiReviews: reviews,
+      },
+      canUseAiReview: Boolean(gate?.allowed),
+    }
+  } catch (error: unknown) {
+    logEvent('warn', 'onboarding.day_two.stats', { userId, error })
+    return null
+  }
+}
+
 /**
  * Whole calendar days from `createdAt` to `now` in `timeZone` (UTC by
  * default): 0 on the same day, 1 on the next day, and so on.
@@ -841,7 +1012,24 @@ export async function sendOnboardingGuides(
       const claimKey = `guide-${zonedDayBounds(now, 'UTC').key}`
       if ((await claimPushEvent(user.id, ONBOARDING_KIND, claimKey)) !== 'claimed') continue
 
-      const message = buildGuideEmail(lesson, { fullName: user.full_name, appUrl: baseUrl })
+      let message: Omit<EmailMessage, 'to'> | null = null
+      if (lesson === 2) {
+        // Day 2 reports the reader's own numbers and points at the first AI
+        // review when it is open to him. Zero trades or a failed read keep
+        // the ordinary lesson so the sequence never skips a day.
+        const dayTwo = await loadDayTwoEmailInput(user.id, now)
+        if (dayTwo) {
+          message = buildDayTwoEmail({
+            fullName: user.full_name,
+            appUrl: baseUrl,
+            stats: dayTwo.stats,
+            canUseAiReview: dayTwo.canUseAiReview,
+          })
+        }
+      }
+      if (!message) {
+        message = buildGuideEmail(lesson, { fullName: user.full_name, appUrl: baseUrl })
+      }
       if (!message) {
         await releasePushEvent(user.id, ONBOARDING_KIND, claimKey)
         continue

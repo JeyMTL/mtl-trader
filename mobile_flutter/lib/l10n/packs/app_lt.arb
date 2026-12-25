@@ -1017,5 +1017,13 @@
   "setupNotSet": "No answers saved yet.",
   "setupLossRecoveryTitle": "Protect your day",
   "setupLossRecoveryBody": "A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.",
-  "setupLossRecoveryAction": "Open Rules"
+  "setupLossRecoveryAction": "Open Rules",
+  "deskRoutineTitle": "Šios dienos rutina",
+  "deskRoutineNext": "Kitas žingsnis",
+  "deskRoutineBefore": "Prieš sesiją",
+  "deskRoutineBeforeBody": "Peržiūrėkite savo taisykles ir dienos limitą prieš sudarydami pirmąjį sandorį.",
+  "deskRoutineLog": "Registruokite sandorius",
+  "deskRoutineLogBody": "Pridėkite arba importuokite sandorius, kol sesija dar šviežia atmintyje.",
+  "deskRoutineReview": "Po sesijos",
+  "deskRoutineReviewBody": "Peržiūrėkite šiandienos rezultatus ir ko išmokote."
 }

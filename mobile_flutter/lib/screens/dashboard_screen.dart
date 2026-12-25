@@ -32,6 +32,7 @@ class DashboardScreen extends StatefulWidget {
     required this.onEdit,
     this.onOpenTrade,
     this.onOpenImport,
+    this.onOpenDay,
     this.setup = const OnboardingAnswers(),
     this.scopeBar,
   });
@@ -46,6 +47,10 @@ class DashboardScreen extends StatefulWidget {
   /// Opens the import screen from the empty equity chart. Optional so the
   /// screen can still be built on its own.
   final VoidCallback? onOpenImport;
+
+  /// Opens the calendar on a day (used by the daily routine's review step).
+  /// Optional for the same reason: tests build the screen without a shell.
+  final ValueChanged<DateTime>? onOpenDay;
 
   /// Saved first-login setup answers. Defaults to empty so the screen still
   /// builds on its own in tests and before the read finishes.
@@ -183,6 +188,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               onOpenTrade: widget.onOpenTrade,
               onEdit: widget.onEdit,
               onOpenImport: widget.onOpenImport,
+              onOpenDay: widget.onOpenDay,
               onAddBalance: _addBalance,
               setup: widget.setup,
             ),
@@ -202,6 +208,7 @@ class _DashboardBody extends StatefulWidget {
     required this.onAddBalance,
     this.onOpenTrade,
     this.onOpenImport,
+    this.onOpenDay,
     required this.setup,
   });
 
@@ -215,6 +222,9 @@ class _DashboardBody extends StatefulWidget {
   /// desk has to reload once a change is stored.
   final VoidCallback onAddBalance;
   final VoidCallback? onOpenImport;
+
+  /// Opens the calendar on a day (the daily routine's review step).
+  final ValueChanged<DateTime>? onOpenDay;
   final OnboardingAnswers setup;
 
   @override
@@ -359,7 +369,6 @@ class _DashboardBodyState extends State<_DashboardBody> {
             onOpenImport: onOpenImport,
             onAddBalance: widget.onAddBalance,
             showBalance: data.deposits <= 0,
-            preferImport: widget.setup.entryMethod == 'import',
             protectDay: hasLossRecoveryRisk(widget.setup.lossRecovery),
             onAction: _welcomeAction,
           ),
@@ -488,6 +497,17 @@ class _DashboardBodyState extends State<_DashboardBody> {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 10),
+        _DailyRoutineCard(
+          hasTradesToday: todayTrades > 0,
+          onBeforeSession: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const RulesScreen()),
+          ),
+          onLog: widget.onOpenTrade ?? widget.onOpenImport,
+          onReview: widget.onOpenDay == null
+              ? null
+              : () => widget.onOpenDay!(DateTime.now()),
         ),
         const SizedBox(height: 10),
         _MonthCard(summary: summary),
@@ -1415,7 +1435,6 @@ class _WelcomeDesk extends StatelessWidget {
     required this.onOpenImport,
     required this.onAddBalance,
     required this.showBalance,
-    required this.preferImport,
     required this.protectDay,
     required this.onAction,
   });
@@ -1424,7 +1443,6 @@ class _WelcomeDesk extends StatelessWidget {
   final VoidCallback? onOpenImport;
   final VoidCallback onAddBalance;
   final bool showBalance;
-  final bool preferImport;
   final bool protectDay;
   final void Function(String action, VoidCallback? callback) onAction;
 
@@ -1470,7 +1488,11 @@ class _WelcomeDesk extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              if (preferImport && onOpenImport != null) ...[
+              // Import leads, always: it brings the whole history in one step
+              // and is the fastest way to a real dashboard. Logging one trade
+              // by hand stays one tap below. Import works in the trial; auto
+              // sync starts on Basic.
+              if (onOpenImport != null) ...[
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
@@ -1510,20 +1532,6 @@ class _WelcomeDesk extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (onOpenImport != null) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => onAction('import', onOpenImport),
-                      icon: const Icon(Icons.upload_file, size: 18),
-                      label: Text(
-                        l10n.startImportHistory,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ],
               ],
               if (protectDay) ...[
                 const SizedBox(height: 10),
@@ -1608,6 +1616,178 @@ class _WelcomeDesk extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The day's three steps, in order: prepare, record, review. The next step is
+/// marked from today's data — no trades yet today means logging is next; once
+/// a trade is in, reviewing the day is. Each row is the action itself.
+class _DailyRoutineCard extends StatelessWidget {
+  const _DailyRoutineCard({
+    required this.hasTradesToday,
+    required this.onBeforeSession,
+    this.onLog,
+    this.onReview,
+  });
+
+  final bool hasTradesToday;
+  final VoidCallback onBeforeSession;
+  final VoidCallback? onLog;
+  final VoidCallback? onReview;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final next = hasTradesToday ? 3 : 2;
+    return FlatCard(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionTitle(title: l10n.deskRoutineTitle),
+          const SizedBox(height: 4),
+          _RoutineStep(
+            number: 1,
+            title: l10n.deskRoutineBefore,
+            body: l10n.deskRoutineBeforeBody,
+            onTap: onBeforeSession,
+          ),
+          const ListDivider(),
+          _RoutineStep(
+            number: 2,
+            title: l10n.deskRoutineLog,
+            body: l10n.deskRoutineLogBody,
+            isNext: next == 2,
+            onTap: onLog,
+          ),
+          const ListDivider(),
+          _RoutineStep(
+            number: 3,
+            title: l10n.deskRoutineReview,
+            body: l10n.deskRoutineReviewBody,
+            isNext: next == 3,
+            onTap: onReview,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoutineStep extends StatelessWidget {
+  const _RoutineStep({
+    required this.number,
+    required this.title,
+    required this.body,
+    this.isNext = false,
+    this.onTap,
+  });
+
+  final int number;
+  final String title;
+  final String body;
+  final bool isNext;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isNext ? AppColors.primary.withAlpha(28) : Colors.transparent,
+              border: Border.all(
+                color: isNext
+                    ? AppColors.primary.withAlpha(150)
+                    : AppColors.border,
+              ),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              '$number',
+              style: TextStyle(
+                color: isNext ? AppColors.primary : AppColors.muted,
+                fontSize: kMinLabelSize,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          color: AppColors.text,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (isNext) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withAlpha(24),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: AppColors.primary.withAlpha(90),
+                          ),
+                        ),
+                        child: Text(
+                          l10n.deskRoutineNext,
+                          style: TextStyle(
+                            color: AppColors.primary,
+                            fontSize: kMinLabelSize,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  body,
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right, size: 18, color: AppColors.faint),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return KeyedSubtree(key: ValueKey('routine-step-$number'), child: row);
+    return InkWell(
+      key: ValueKey('routine-step-$number'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: row,
     );
   }
 }

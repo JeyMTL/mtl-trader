@@ -1017,5 +1017,13 @@
   "setupNotSet": "No answers saved yet.",
   "setupLossRecoveryTitle": "Protect your day",
   "setupLossRecoveryBody": "A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.",
-  "setupLossRecoveryAction": "Open Rules"
+  "setupLossRecoveryAction": "Open Rules",
+  "deskRoutineTitle": "Quy trình hôm nay",
+  "deskRoutineNext": "Bước tiếp theo",
+  "deskRoutineBefore": "Trước phiên giao dịch",
+  "deskRoutineBeforeBody": "Kiểm tra quy tắc và giới hạn dừng lỗ hàng ngày trước giao dịch đầu tiên.",
+  "deskRoutineLog": "Ghi lại giao dịch",
+  "deskRoutineLogBody": "Thêm hoặc nhập các lệnh khớp khi phiên giao dịch vẫn còn mới.",
+  "deskRoutineReview": "Sau phiên giao dịch",
+  "deskRoutineReviewBody": "Xem lại kết quả hôm nay và những gì bạn đã học được."
 }

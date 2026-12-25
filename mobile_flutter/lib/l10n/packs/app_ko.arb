@@ -1017,5 +1017,13 @@
   "setupNotSet": "No answers saved yet.",
   "setupLossRecoveryTitle": "Protect your day",
   "setupLossRecoveryBody": "A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.",
-  "setupLossRecoveryAction": "Open Rules"
+  "setupLossRecoveryAction": "Open Rules",
+  "deskRoutineTitle": "오늘의 루틴",
+  "deskRoutineNext": "다음 단계",
+  "deskRoutineBefore": "세션 시작 전",
+  "deskRoutineBeforeBody": "첫 거래 전 원칙과 일일 손절 한도를 확인하세요.",
+  "deskRoutineLog": "매매 기록하기",
+  "deskRoutineLogBody": "세션의 기억이 생생할 때 체결 내역을 추가하거나 가져오세요.",
+  "deskRoutineReview": "세션 종료 후",
+  "deskRoutineReviewBody": "오늘의 결과와 배운 점을 복기하세요."
 }

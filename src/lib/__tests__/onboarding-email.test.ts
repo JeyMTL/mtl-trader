@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildDayTwoEmail,
   buildGuideEmail,
   buildWelcomeEmail,
   guideDay,
@@ -61,6 +62,74 @@ describe('buildWelcomeEmail', () => {
     expect(email.html).not.toContain('<b>Sam</b>')
     expect(email.html).toContain('Hi &lt;b&gt;Sam&lt;/b&gt;, your account is ready.')
     expect(email.text).toContain('Hi <b>Sam</b>, your account is ready.')
+  })
+})
+
+describe('buildDayTwoEmail', () => {
+  const stats = { trades: 3, wins: 2, losses: 1, netPnl: 84.5, tradingDays: 2, aiReviews: 0 }
+
+  it('returns null with no trades so lesson 2 keeps the ordinary guide', () => {
+    expect(
+      buildDayTwoEmail({ fullName: 'Sam', appUrl, stats: { ...stats, trades: 0 }, canUseAiReview: true })
+    ).toBeNull()
+  })
+
+  it('reports the account numbers and offers the first AI review when it is open', () => {
+    const email = buildDayTwoEmail({ fullName: 'Sam Trader', appUrl, stats, canUseAiReview: true })
+    expect(email).not.toBeNull()
+    expect(email!.subject).toBe('Day 2 of 7: your first AI review is ready')
+    expect(email!.text).toContain('Hi Sam.')
+    expect(email!.text).toContain('Net P&L: +$84.50 across 3 closed trades')
+    expect(email!.text).toContain('Win rate: 67% (2W / 1L)')
+    expect(email!.text).toContain('Trading days on record: 2')
+    expect(email!.text).toContain('https://mtlledger.com/dashboard/analytics')
+    expect(email!.html).toContain('https://mtlledger.com/dashboard/analytics')
+    expect(email!.text).toContain('Day 2 of the 7-day guide')
+  })
+
+  it('does not advertise AI review when the plan is closed or it has already run', () => {
+    const locked = buildDayTwoEmail({
+      fullName: 'Sam',
+      appUrl,
+      stats: { ...stats, netPnl: -20 },
+      canUseAiReview: false,
+    })
+    expect(locked!.subject).toBe('Day 2 of 7: your trading at a glance')
+    expect(locked!.text).toContain('Net P&L: -$20.00')
+    expect(locked!.text).not.toContain('/dashboard/analytics')
+    expect(locked!.text).toContain('https://mtlledger.com/dashboard/calendar')
+
+    const used = buildDayTwoEmail({
+      fullName: 'Sam',
+      appUrl,
+      stats: { ...stats, aiReviews: 2 },
+      canUseAiReview: true,
+    })
+    expect(used!.subject).toBe('Day 2 of 7: your trading at a glance')
+    expect(used!.text).not.toContain('/dashboard/analytics')
+  })
+
+  it('handles one trade with no decided result and no name', () => {
+    const email = buildDayTwoEmail({
+      fullName: null,
+      appUrl,
+      stats: { trades: 1, wins: 0, losses: 0, netPnl: 0, tradingDays: 1, aiReviews: 0 },
+      canUseAiReview: false,
+    })
+    expect(email!.text).toContain('Hi.')
+    expect(email!.text).toContain('holds 1 closed trade.')
+    expect(email!.text).toContain('Win rate: no decided trades yet')
+  })
+
+  it('escapes a name in HTML and keeps it readable in text', () => {
+    const email = buildDayTwoEmail({
+      fullName: '<b>Sam</b> Trader',
+      appUrl,
+      stats,
+      canUseAiReview: true,
+    })
+    expect(email!.html).not.toContain('<b>Sam</b>')
+    expect(email!.text).toContain('Hi <b>Sam</b>.')
   })
 })
 

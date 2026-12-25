@@ -1017,5 +1017,13 @@
   "setupNotSet": "No answers saved yet.",
   "setupLossRecoveryTitle": "Protect your day",
   "setupLossRecoveryBody": "A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.",
-  "setupLossRecoveryAction": "Open Rules"
+  "setupLossRecoveryAction": "Open Rules",
+  "deskRoutineTitle": "Σημερινή ρουτίνα",
+  "deskRoutineNext": "Επόμενο βήμα",
+  "deskRoutineBefore": "Πριν τη συνεδρία",
+  "deskRoutineBeforeBody": "Ελέγξτε τους κανόνες και το ημερήσιο stop πριν την πρώτη συναλλαγή.",
+  "deskRoutineLog": "Καταγραφή συναλλαγών",
+  "deskRoutineLogBody": "Προσθέστε ή εισαγάγετε εκτελέσεις όσο η συνεδρία είναι ακόμα πρόσφατη.",
+  "deskRoutineReview": "Μετά τη συνεδρία",
+  "deskRoutineReviewBody": "Αξιολογήστε το σημερινό αποτέλεσμα και τι μάθατε."
 }

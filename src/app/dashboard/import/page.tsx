@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { Upload, FileText, CheckCircle, AlertCircle, X, Trash2, Clock } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { extractTrades, parseFileToRows, type ParsedTrade } from '@/lib/import-parser'
@@ -31,6 +33,7 @@ function saveImports(imports: ImportRecord[]) {
 }
 
 export default function ImportPage() {
+  const router = useRouter()
   const [file, setFile] = useState<File | null>(null)
   const [parsedData, setParsedData] = useState<ParsedTrade[]>([])
   const [loading, setLoading] = useState(false)
@@ -356,19 +359,31 @@ export default function ImportPage() {
               {notice}
             </p>
           )}
-          <div className="flex gap-3 justify-center">
+          <div className="flex flex-wrap gap-3 justify-center">
+            <button
+              onClick={() => router.push('/dashboard')}
+              className="px-6 py-2 bg-primary hover:bg-primary-dark text-white rounded-lg transition-colors"
+            >
+              Open my dashboard
+            </button>
+            <Link
+              href="/dashboard/calendar"
+              className="px-6 py-2 bg-surface-light border border-border rounded-lg text-white hover:border-primary transition-colors"
+            >
+              Open my calendar
+            </Link>
             <button
               onClick={reset}
               className="px-6 py-2 bg-surface-light border border-border rounded-lg text-white hover:border-primary transition-colors"
             >
-              Import More
+              Import more
             </button>
-            <a
+            <Link
               href="/dashboard/trades"
-              className="px-6 py-2 bg-primary hover:bg-primary-dark text-white rounded-lg transition-colors"
+              className="px-6 py-2 text-gray-400 hover:text-white transition-colors"
             >
-              View Trades
-            </a>
+              View trades
+            </Link>
           </div>
         </div>
       ) : (

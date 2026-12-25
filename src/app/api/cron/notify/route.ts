@@ -30,7 +30,9 @@ import { sendTrialEndingEmails } from '@/lib/trial-ending-email'
  *    into the journal. This is the reminder the web did not have.
  *  - **Welcome and 7-day guide.** The welcome email is sent by `/api/auth/signup`
  *    the moment an account is created; this sweep sends it to any account that
- *    missed it, then one guide email per local day for the first 7 days.
+ *    missed it, then one guide email per local day for the first 7 days. Day 2
+ *    reports the account's own trade numbers and points to the first AI review
+ *    when it already has trades.
  *  - **Trial ending email.** One email per trial inside its last 24 hours,
  *    showing what the account loses on Free and what Basic or Pro keeps open.
  *  - **Nurture nudges.** Getting started for a zero-trade account, finishing

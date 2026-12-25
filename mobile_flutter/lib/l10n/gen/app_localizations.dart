@@ -5970,6 +5970,54 @@ abstract class AppLocalizations {
   /// **'Use MT5? You can connect it later in Account.'**
   String get zeroConnectHint;
 
+  /// No description provided for @deskRoutineTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s routine'**
+  String get deskRoutineTitle;
+
+  /// No description provided for @deskRoutineNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next step'**
+  String get deskRoutineNext;
+
+  /// No description provided for @deskRoutineBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'Before the session'**
+  String get deskRoutineBefore;
+
+  /// No description provided for @deskRoutineBeforeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your rules and daily stop before the first trade.'**
+  String get deskRoutineBeforeBody;
+
+  /// No description provided for @deskRoutineLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Log your trades'**
+  String get deskRoutineLog;
+
+  /// No description provided for @deskRoutineLogBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Add or import fills while the session is still fresh.'**
+  String get deskRoutineLogBody;
+
+  /// No description provided for @deskRoutineReview.
+  ///
+  /// In en, this message translates to:
+  /// **'After the session'**
+  String get deskRoutineReview;
+
+  /// No description provided for @deskRoutineReviewBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Review today\'s result and what you learned.'**
+  String get deskRoutineReviewBody;
+
   /// No description provided for @setupTitle.
   ///
   /// In en, this message translates to:

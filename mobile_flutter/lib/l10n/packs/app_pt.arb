@@ -1017,5 +1017,13 @@
   "setupNotSet": "No answers saved yet.",
   "setupLossRecoveryTitle": "Protect your day",
   "setupLossRecoveryBody": "A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.",
-  "setupLossRecoveryAction": "Open Rules"
+  "setupLossRecoveryAction": "Open Rules",
+  "deskRoutineTitle": "Rotina de hoje",
+  "deskRoutineNext": "Próximo passo",
+  "deskRoutineBefore": "Antes da sessão",
+  "deskRoutineBeforeBody": "Verifique as suas regras e o limite de perda diário antes da primeira operação.",
+  "deskRoutineLog": "Registar operações",
+  "deskRoutineLogBody": "Adicione ou importe execuções enquanto a sessão ainda está fresca.",
+  "deskRoutineReview": "Depois da sessão",
+  "deskRoutineReviewBody": "Analise o resultado de hoje e o que aprendeu."
 }

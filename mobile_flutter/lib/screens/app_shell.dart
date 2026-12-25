@@ -489,11 +489,20 @@ class _AppShellState extends State<AppShell>
 
   /// Import is reached from the desk and the account tab rather than a sixth
   /// tab: it is set up once (a statement) and then forgotten, like MT5 sync.
+  /// After rows land, the shell opens the Desk so the trader sees his own
+  /// dashboard and calendar instead of the screen he started the import from.
   Future<void> _openImport() async {
     final imported = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => ImportScreen(api: _api)),
     );
-    if (imported == true && mounted) _invalidate();
+    if (imported == true && mounted) {
+      setState(() {
+        _reload++;
+        _built.clear();
+        _index = 0;
+        _deskScope = 0;
+      });
+    }
   }
 
   /// The backtester runs on the server and keeps its own archive, so nothing in
@@ -570,6 +579,7 @@ class _AppShellState extends State<AppShell>
           onOpenTrade: _openTrade,
           onEdit: (id) => _openTrade(tradeId: id),
           onOpenImport: _openImport,
+          onOpenDay: _openDay,
           setup: _setup,
           scopeBar: _deskScopeBar(),
         );

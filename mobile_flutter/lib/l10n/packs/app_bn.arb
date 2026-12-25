@@ -1017,5 +1017,13 @@
   "setupNotSet": "No answers saved yet.",
   "setupLossRecoveryTitle": "Protect your day",
   "setupLossRecoveryBody": "A loss can make it hard to stop. Set a daily loss cap and maximum trades before your next session — the MT5 lock can hold the limit on your phone.",
-  "setupLossRecoveryAction": "Open Rules"
+  "setupLossRecoveryAction": "Open Rules",
+  "deskRoutineTitle": "আজকের রুটিন",
+  "deskRoutineNext": "পরবর্তী ধাপ",
+  "deskRoutineBefore": "সেশন শুরুর আগে",
+  "deskRoutineBeforeBody": "প্রথম ট্রেডের আগে আপনার নিয়ম এবং ডেইলি স্টপ চেক করুন।",
+  "deskRoutineLog": "ট্রেডগুলো লগ করুন",
+  "deskRoutineLogBody": "সেশন তাজা থাকতেই ফিলগুলো যোগ বা ইমপোর্ট করুন।",
+  "deskRoutineReview": "সেশন শেষ হওয়ার পর",
+  "deskRoutineReviewBody": "আজকের ফলাফল এবং শিক্ষাগুলো পর্যালোচনা করুন।"
 }

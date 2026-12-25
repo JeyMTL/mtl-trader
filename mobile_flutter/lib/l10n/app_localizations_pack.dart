@@ -3561,6 +3561,30 @@ class AppLocalizationsPack extends AppLocalizations {
   String get zeroConnectHint => _read('zeroConnectHint') ?? _en.zeroConnectHint;
 
   @override
+  String get deskRoutineTitle => _read('deskRoutineTitle') ?? _en.deskRoutineTitle;
+
+  @override
+  String get deskRoutineNext => _read('deskRoutineNext') ?? _en.deskRoutineNext;
+
+  @override
+  String get deskRoutineBefore => _read('deskRoutineBefore') ?? _en.deskRoutineBefore;
+
+  @override
+  String get deskRoutineBeforeBody => _read('deskRoutineBeforeBody') ?? _en.deskRoutineBeforeBody;
+
+  @override
+  String get deskRoutineLog => _read('deskRoutineLog') ?? _en.deskRoutineLog;
+
+  @override
+  String get deskRoutineLogBody => _read('deskRoutineLogBody') ?? _en.deskRoutineLogBody;
+
+  @override
+  String get deskRoutineReview => _read('deskRoutineReview') ?? _en.deskRoutineReview;
+
+  @override
+  String get deskRoutineReviewBody => _read('deskRoutineReviewBody') ?? _en.deskRoutineReviewBody;
+
+  @override
   String get setupTitle => _read('setupTitle') ?? _en.setupTitle;
 
   @override

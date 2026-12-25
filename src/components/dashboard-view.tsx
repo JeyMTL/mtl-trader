@@ -237,6 +237,78 @@ function MonthHeatmap({ rows }: { rows: DailyPnlRow[] }) {
   )
 }
 
+/**
+ * The day's three steps, in order: prepare, record, review. The next step is
+ * marked from today's data — no trades yet today means logging is next; once a
+ * trade is in, reviewing the day is. Each step is a link to the screen that
+ * does the work.
+ */
+function DailyRoutine({ hasTradesToday }: { hasTradesToday: boolean }) {
+  const next = hasTradesToday ? 3 : 2
+  const steps = [
+    {
+      n: 1,
+      title: 'Before the session',
+      body: 'Check your rules and daily stop before the first trade.',
+      href: '/dashboard/playbook',
+    },
+    {
+      n: 2,
+      title: 'Log your trades',
+      body: 'Add or import fills while the session is still fresh.',
+      href: '/dashboard/trades/new',
+    },
+    {
+      n: 3,
+      title: 'After the session',
+      body: 'Review today\u2019s result and what you learned.',
+      href: '/dashboard/calendar',
+    },
+  ] as const
+
+  return (
+    <section className="panel overflow-hidden" aria-label="Today's routine">
+      <div className="panel-head">
+        <div>
+          <p className="eyebrow">Today&apos;s routine</p>
+          <p className="mt-1 text-sm font-medium text-white">Prepare, log, review</p>
+        </div>
+      </div>
+      <ol className="grid divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        {steps.map((step) => {
+          const isNext = step.n === next
+          return (
+            <li
+              key={step.n}
+              className={cn('border-l-2', isNext ? 'border-l-primary bg-primary/5' : 'border-l-transparent')}
+            >
+              <Link href={step.href} className="tap-card block h-full p-4 transition-colors hover:bg-surface-light/40">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      'num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] font-semibold',
+                      isNext ? 'border-primary/60 text-primary' : 'border-border text-gray-500'
+                    )}
+                  >
+                    {step.n}
+                  </span>
+                  <span className="text-sm font-medium text-white">{step.title}</span>
+                  {isNext && (
+                    <span className="ml-auto rounded-full border border-primary/50 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                      Next step
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-gray-500">{step.body}</p>
+              </Link>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
 export function DashboardView({
   summary,
   equity,
@@ -361,7 +433,6 @@ export function DashboardView({
     isWorkingDay &&
     !summary.has_trade_today
 
-  const preferImport = onboardingAnswers?.entryMethod === 'import'
   const protectDay = hasLossRecoveryRisk(onboardingAnswers?.lossRecovery)
   const quickActions = [
     { href: '/dashboard/trades/new', label: 'Add trade', hint: 'Log a fill', icon: Plus },
@@ -370,35 +441,89 @@ export function DashboardView({
     { href: '/dashboard/settings', label: 'Settings', hint: 'Plan & desk', icon: Settings },
   ]
 
+  const header = (
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <p className="eyebrow">MTL Ledger</p>
+        <h1 className="mt-1 text-xl font-semibold tracking-tight text-white lg:text-2xl">Desk</h1>
+        <p className="mt-1 text-xs text-gray-500">
+          {today.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        {/* Import leads, always: it brings the whole history in one step. Logging
+            one trade stays one tap below. Import works in the trial; auto sync
+            starts on Basic. */}
+        <Link href="/dashboard/import" className="btn btn-primary h-9 px-3 text-xs">
+          <Upload className="h-3.5 w-3.5" />
+          Import
+        </Link>
+        <Link href="/dashboard/trades/new" className="btn btn-secondary h-9 px-3 text-xs">
+          <ClipboardPenLine className="h-3.5 w-3.5" />
+          Journal a trade
+        </Link>
+      </div>
+    </header>
+  )
+
+  // A brand-new account gets the first-run desk instead of a wall of zeros:
+  // import leads, then it opens its own calendar and dashboard.
+  const isFirstRun =
+    totalTrades === 0 && equity.length === 0 && recentTrades.length === 0 && journalFeed.length === 0
+  if (isFirstRun) {
+    return (
+      <div className="space-y-4 lg:space-y-6">
+        {header}
+        <Onboarding />
+        <section className="panel p-5 lg:p-7">
+          <p className="eyebrow">Start here</p>
+          <h2 className="mt-2 text-xl font-semibold tracking-tight text-white lg:text-2xl">
+            Welcome to MTL Ledger
+          </h2>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-gray-400">
+            Your trading performance starts here. Import your MT5 history to open your own calendar and dashboard in
+            one step — the numbers come from your real trades, not samples.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Link href="/dashboard/import" className="btn btn-primary h-10 px-4 text-sm">
+              <Upload className="h-4 w-4" />
+              Import MT5 history
+            </Link>
+            <Link href="/dashboard/trades/new" className="btn btn-secondary h-10 px-4 text-sm">
+              <ClipboardPenLine className="h-4 w-4" />
+              Log your first trade
+            </Link>
+          </div>
+          <p className="mt-3 text-xs text-gray-500">Import works in the trial. MT5 auto sync starts on Basic.</p>
+        </section>
+        <div className="grid gap-4 lg:grid-cols-3 lg:gap-6">
+          <section className="panel p-4 lg:col-span-2 lg:p-5">
+            <p className="eyebrow">How it works</p>
+            <ol className="mt-3 space-y-2 text-sm text-gray-300">
+              <li>1. Import your MT5 history or log your first fill.</li>
+              <li>2. Set the entry and exit time — that powers the edge report.</li>
+              <li>3. Open your calendar and dashboard to see your real numbers.</li>
+            </ol>
+          </section>
+          <section className="panel p-4 lg:p-5">
+            <p className="eyebrow">What the Desk shows after your first trade</p>
+            <p className="mt-2 text-sm leading-relaxed text-gray-400">
+              Your balance and performance curve, today and this week, your time-of-day edge, the trading calendar
+              and your recent fills. Until then, this page stays clean — no empty stats and no sample numbers.
+            </p>
+          </section>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-4 lg:space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="eyebrow">MTL Ledger</p>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-white lg:text-2xl">Desk</h1>
-          <p className="mt-1 text-xs text-gray-500">
-            {today.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/dashboard/import"
-            className={cn('btn h-9 px-3 text-xs', preferImport ? 'btn-primary' : 'btn-secondary')}
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Import
-          </Link>
-          <Link
-            href="/dashboard/trades/new"
-            className={cn('btn h-9 px-3 text-xs', preferImport ? 'btn-secondary' : 'btn-primary')}
-          >
-            <ClipboardPenLine className="h-3.5 w-3.5" />
-            Journal a trade
-          </Link>
-        </div>
-      </header>
+      {header}
 
       <Onboarding />
+
+      <DailyRoutine hasTradesToday={Boolean(summary.has_trade_today)} />
 
       {protectDay && (
         <div className="panel flex flex-col gap-3 border-l-2 border-l-primary p-4 sm:flex-row sm:items-center">

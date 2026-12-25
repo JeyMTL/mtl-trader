@@ -3608,6 +3608,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get zeroConnectHint => 'Use MT5? You can connect it later in Account.';
 
   @override
+  String get deskRoutineTitle => 'Today\'s routine';
+
+  @override
+  String get deskRoutineNext => 'Next step';
+
+  @override
+  String get deskRoutineBefore => 'Before the session';
+
+  @override
+  String get deskRoutineBeforeBody =>
+      'Check your rules and daily stop before the first trade.';
+
+  @override
+  String get deskRoutineLog => 'Log your trades';
+
+  @override
+  String get deskRoutineLogBody =>
+      'Add or import fills while the session is still fresh.';
+
+  @override
+  String get deskRoutineReview => 'After the session';
+
+  @override
+  String get deskRoutineReviewBody =>
+      'Review today\'s result and what you learned.';
+
+  @override
   String get setupTitle => 'Set up your desk';
 
   @override
