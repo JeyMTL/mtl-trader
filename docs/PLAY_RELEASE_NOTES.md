@@ -6,6 +6,66 @@ listing offers.
 
 The short line is for internal testing, where long notes are not needed.
 
+## 1.0.24 (27)
+
+This release makes the Desk lead with Import MT5 history, adds the daily
+routine with the next step marked, and returns to the Desk after an import.
+It also carries the 1.0.23 AI review changes, since 1.0.23 was not uploaded.
+Paste this block into the Play Console release notes box; the tags match the
+7 store languages.
+
+```
+<en-US>
+Start faster on the Desk, and get a smarter AI review.
+
+- Import MT5 history is now the first action on a new Desk; after import the app opens it
+- Today's routine shows the next step: check rules, log your trades, then review the day
+- AI review retries a busy model, and your custom question gets an answer
+</en-US>
+<ar>
+ابدأ بشكل أسرع على المكتب، واحصل على مراجعة ذكية من AI.
+
+- استيراد سجل MT5 هو الإجراء الأول على مكتب جديد؛ بعد الاستيراد يفتح التطبيق المكتب
+- يظهر روتين اليوم الخطوة التالية: التحقق من القواعد، تسجيل الصفقات، ثم مراجعة اليوم
+- مراجعة AI تعيد محاولة الاتصال بالنموذج المشغول، ويحصل سؤالك المخصص على إجابة
+</ar>
+<cs>
+Začněte na Desce rychleji a získejte chytřejší AI recenzi.
+
+- Import historie MT5 je nyní první akcí na nové Desce; po importu se aplikace otevře
+- Dnešní rutina ukazuje další krok: kontrola pravidel, zapsání obchodů a zhodnocení dne
+- AI recenze zkouší vytížený model opakovaně a vaše vlastní otázka dostane odpověď
+</cs>
+<fr>
+Démarrez plus vite sur le Bureau et profitez d'une analyse AI plus intelligente.
+
+- L'import de l'historique MT5 est la première action sur un nouveau Bureau ; l'app l'ouvre après
+- La routine du jour indique la prochaine étape : règles, trades, puis bilan de la journée
+- L'analyse AI réessaie si le modèle est occupé, et votre question personnalisée a une réponse
+</fr>
+<ja>
+デスクでの作業を迅速化し、よりスマートなAIレビューを実現しました。
+
+- MT5履歴のインポートが新しいデスクの最初のアクションになり、完了後にアプリが開きます
+- 本日のルーティンで次のステップ（ルール確認、トレード記録、一日の振り返り）を表示
+- AIレビューで混雑時のモデルに再試行し、カスタム質問にも回答が得られます
+</ja>
+<ko>
+데스크를 더 빠르게 시작하고 더 스마트한 AI 리뷰를 받아보세요.
+
+- 이제 MT5 기록 가져오기가 새 데스크의 첫 번째 작업이며, 가져오기 후 앱이 이를 엽니다
+- 오늘의 루틴에서 규칙 확인, 거래 기록, 하루 검토의 다음 단계를 보여줍니다
+- AI 리뷰가 바쁜 모델에 재시도하며, 맞춤 질문에 대한 답변을 받습니다
+</ko>
+<zh-CN>
+在工作台上更快地开始，并获得更聪明的 AI 复盘。
+
+- 导入 MT5 历史记录现在是新工作台上的首要操作；导入后应用会打开它
+- 今日例行程序显示下一步：检查规则、记录交易，然后复盘当天
+- AI 复盘会在模型繁忙时重试，并且您的自定义问题将得到回答
+</zh-CN>
+```
+
 ## 1.0.23 (26)
 
 This release makes the Android AI review wait for a busy model and retry a busy
