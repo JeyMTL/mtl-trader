@@ -12,7 +12,7 @@ vi.stubGlobal('ResizeObserver', StubResizeObserver)
 
 vi.mock('@/components/onboarding', () => ({ Onboarding: () => null }))
 
-import { DashboardView } from '@/components/dashboard-view'
+import { DashboardView, isFirstRunDesk } from '@/components/dashboard-view'
 import {
   EMPTY_SUMMARY,
   EMPTY_TIME_STATS,
@@ -62,6 +62,28 @@ const equity: EquityPoint[] = [
 ]
 
 afterEach(cleanup)
+
+describe('isFirstRunDesk', () => {
+  it('is true only when the account has nothing to show yet', () => {
+    expect(isFirstRunDesk({ summary: EMPTY_SUMMARY, equity: [], recentTrades: [], journalFeed: [] })).toBe(
+      true
+    )
+    expect(isFirstRunDesk({ summary: traded, equity: [], recentTrades: [], journalFeed: [] })).toBe(
+      false
+    )
+    expect(isFirstRunDesk({ summary: EMPTY_SUMMARY, equity, recentTrades: [], journalFeed: [] })).toBe(
+      false
+    )
+    expect(
+      isFirstRunDesk({
+        summary: EMPTY_SUMMARY,
+        equity: [],
+        recentTrades: [{ id: 't1' }],
+        journalFeed: [],
+      })
+    ).toBe(false)
+  })
+})
 
 describe('first-run desk', () => {
   it('leads with import and keeps the empty desk off the numbers', () => {

@@ -309,6 +309,27 @@ function DailyRoutine({ hasTradesToday }: { hasTradesToday: boolean }) {
   )
 }
 
+/**
+ * True for an account with nothing to show yet: no trades, no equity points, no
+ * recent fills and no journal entries. The first-run desk replaces the empty
+ * statistics for it, and the prop-rules form stays hidden above it so the one
+ * clear start (Import) is the first thing on the page. Both the server page
+ * and the view use this check; keep them on the same rule.
+ */
+export function isFirstRunDesk(input: {
+  summary: TradeSummary
+  equity: unknown[]
+  recentTrades: unknown[]
+  journalFeed: unknown[]
+}): boolean {
+  return (
+    (Number(input.summary.total_trades) || 0) === 0 &&
+    input.equity.length === 0 &&
+    input.recentTrades.length === 0 &&
+    input.journalFeed.length === 0
+  )
+}
+
 export function DashboardView({
   summary,
   equity,
@@ -468,8 +489,7 @@ export function DashboardView({
 
   // A brand-new account gets the first-run desk instead of a wall of zeros:
   // import leads, then it opens its own calendar and dashboard.
-  const isFirstRun =
-    totalTrades === 0 && equity.length === 0 && recentTrades.length === 0 && journalFeed.length === 0
+  const isFirstRun = isFirstRunDesk({ summary, equity, recentTrades, journalFeed })
   if (isFirstRun) {
     return (
       <div className="space-y-4 lg:space-y-6">

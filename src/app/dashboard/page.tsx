@@ -1,6 +1,6 @@
 import { createServerSupabase, requireServerUser } from '@/lib/supabase-server'
 import { logEvent } from '@/lib/log'
-import { DashboardView, type DashboardRecentTrade } from '@/components/dashboard-view'
+import { DashboardView, isFirstRunDesk, type DashboardRecentTrade } from '@/components/dashboard-view'
 import { PropCompliance } from '@/components/prop-compliance'
 import { onboardingAnswersFromRow, type OnboardingAnswersRow } from '@/lib/onboarding-questionnaire'
 import {
@@ -124,9 +124,14 @@ export default async function DashboardPage() {
       }
     : DEFAULT_PREFERENCES
 
+  // A first-run account starts on the welcome desk: the prop-rules form waits
+  // until there is a trade to monitor, instead of pushing the one clear start
+  // (Import MT5 history) below the fold.
+  const firstRun = isFirstRunDesk({ summary, equity, recentTrades, journalFeed })
+
   return (
     <div className="space-y-4 lg:space-y-5">
-      <PropCompliance />
+      {!firstRun && <PropCompliance />}
       <DashboardView
         summary={summary}
       equity={equity}
