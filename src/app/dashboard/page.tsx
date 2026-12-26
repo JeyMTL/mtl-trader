@@ -48,6 +48,7 @@ export default async function DashboardPage() {
     )
   }
 
+  try {
   const now = new Date()
   const monthStart = isoDay(new Date(now.getFullYear(), now.getMonth(), 1))
   const monthEnd = isoDay(new Date(now.getFullYear(), now.getMonth() + 1, 0))
@@ -147,4 +148,12 @@ export default async function DashboardPage() {
       />
     </div>
   )
+  } catch (error) {
+    const message = error instanceof Error ? `${error.name}: ${error.message}\n\n${error.stack ?? ''}` : String(error)
+    return (
+      <pre className="whitespace-pre-wrap break-words rounded-xl border border-danger/30 bg-danger/10 p-4 text-xs text-danger">
+        {message}
+      </pre>
+    )
+  }
 }
