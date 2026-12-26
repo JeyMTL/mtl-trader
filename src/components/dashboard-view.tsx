@@ -37,6 +37,7 @@ import { axisProps, gridProps, paddedDomain, useChartPalette } from '@/lib/chart
 import { Onboarding } from '@/components/onboarding'
 import { hourlySeries, timeEdgeReport, type EdgePeriod } from '@/lib/edge-window'
 import { hasLossRecoveryRisk, type OnboardingAnswers } from '@/lib/onboarding-questionnaire'
+import { isFirstRunDesk } from '@/lib/first-run-desk'
 import type {
   DailyPnlRow,
   EquityPoint,
@@ -309,26 +310,10 @@ function DailyRoutine({ hasTradesToday }: { hasTradesToday: boolean }) {
   )
 }
 
-/**
- * True for an account with nothing to show yet: no trades, no equity points, no
- * recent fills and no journal entries. The first-run desk replaces the empty
- * statistics for it, and the prop-rules form stays hidden above it so the one
- * clear start (Import) is the first thing on the page. Both the server page
- * and the view use this check; keep them on the same rule.
- */
-export function isFirstRunDesk(input: {
-  summary: TradeSummary
-  equity: unknown[]
-  recentTrades: unknown[]
-  journalFeed: unknown[]
-}): boolean {
-  return (
-    (Number(input.summary.total_trades) || 0) === 0 &&
-    input.equity.length === 0 &&
-    input.recentTrades.length === 0 &&
-    input.journalFeed.length === 0
-  )
-}
+// Re-exported for callers and tests that import it from here. The real
+// implementation lives in `@/lib/first-run-desk` so the server page can call it
+// without crossing the client/server boundary.
+export { isFirstRunDesk } from '@/lib/first-run-desk'
 
 export function DashboardView({
   summary,
